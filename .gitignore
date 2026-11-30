@@ -1,0 +1,44 @@
+# ===== 비밀값 (절대 업로드 금지) =====
+qt_mail.json
+qt_telegram.json
+.env
+.env.*
+*.pem
+*secret*
+*token*
+
+# ===== 실행환경 / 캐시 =====
+.venv/
+__pycache__/
+*.pyc
+.pytest_cache/
+.DS_Store
+
+# ===== 실매매 상태 / 로그 / 체결기록 (노트북 전용) =====
+live_state/
+qt_state/
+qt_state_k2/
+qqqm_state/
+pension_state/
+logs/
+*.log
+*.out
+*.err
+*journal*.jsonl
+qqqm_fills.json
+fills_*.json
+
+# ===== 백업 / 구버전 =====
+backup_*/
+*.bak_*
+*_backup*.py
+quant_common_v*/
+qqqm_v*_patch/
+_to_delete/
+_removed_*/
+
+# ===== 백테스트 결과물 =====
+*_results/
+results*/
+qld_hold_*/
+qld_optimization/

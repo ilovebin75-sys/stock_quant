@@ -1,0 +1,1083 @@
+#!/usr/bin/env python3
+"""QQQM unified controller: session, ledger, quote, strategy, broker visibility.
+
+FAIL-CLOSED release: real broker order transmission is deliberately disabled.
+No simulated quote or account balance can authorize an order. This controller
+can run unattended for observation and logs; it is NOT unattended live trading.
+"""
+import argparse
+import re
+import json
+import os
+import shutil
+import sqlite3
+import subprocess
+import sys
+import time
+from datetime import datetime, timezone
+from decimal import Decimal, InvalidOperation
+from pathlib import Path
+from zoneinfo import ZoneInfo
+
+ROOT = Path(__file__).resolve().parent
+STATE = ROOT / 'qqqm_state'
+DB = STATE / 'cycle_ledger.sqlite3'
+CONTROL = STATE / 'qqqm_control.json'
+LOG = STATE / 'qqqm_unified_events.jsonl'
+NY = ZoneInfo('America/New_York')
+SYMBOL, PROFILE = 'QQQM', 'quant_bin'
+NO_OPEN_PATTERN = re.compile(r'571758\s*:\s*해당\s*계좌의\s*미체결내역이\s*없습니다')
+
+
+def event(stage, **data):
+    record = {'utc': datetime.now(timezone.utc).isoformat(), 'stage': stage, **data}
+    STATE.mkdir(exist_ok=True)
+    with LOG.open('a', encoding='utf-8') as f:
+        f.write(json.dumps(record, ensure_ascii=False, default=str) + '\n')
+    print(json.dumps(record, ensure_ascii=False, default=str))
+    return record
+
+
+def broker(parts, timeout=25):
+    exe = shutil.which('kiwoomcli') or str(Path.home() / '.local/bin/kiwoomcli')
+    command = [exe, 'overseas', *parts, '--profile', PROFILE, '--format', 'json']
+    try:
+        p = subprocess.run(command, capture_output=True, text=True, timeout=timeout, check=False)
+    except (OSError, subprocess.TimeoutExpired) as e:
+        return {'verified': False, 'reason': type(e).__name__}
+    try:
+        obj = json.loads(p.stdout)
+    except (ValueError, TypeError):
+        return {'verified': False, 'reason': 'NON_JSON_OR_CLI_ERROR', 'exit': p.returncode}
+    if p.returncode != 0 or not isinstance(obj, dict) or str(obj.get('return_code')) != '0':
+        return {'verified': False, 'reason': 'BROKER_UNCONFIRMED', 'exit': p.returncode}
+    return {'verified': True, 'data': obj}
+
+
+
+def open_orders_evidence():
+    """Classify no-open-orders only for this endpoint, never for fills."""
+    exe = shutil.which('kiwoomcli') or str(Path.home() / '.local/bin/kiwoomcli')
+    cmd = [exe, 'overseas', 'accounts', 'open-orders', '--exchange', 'NASDAQ',
+           '--code', SYMBOL, '--side', 'all', '--pages', '2', '--profile', PROFILE, '--format', 'json']
+    try:
+        p = subprocess.run(cmd, capture_output=True, text=True, timeout=35, check=False)
+    except (OSError, subprocess.TimeoutExpired):
+        return 'UNVERIFIED'
+    if NO_OPEN_PATTERN.search(p.stdout + '\n' + p.stderr):
+        return 'NO_OPEN_ORDERS_REPORTED'
+    try:
+        data = json.loads(p.stdout)
+    except (ValueError, TypeError):
+        return 'UNVERIFIED'
+    if p.returncode != 0 or not isinstance(data, dict) or str(data.get('return_code')) != '0':
+        return 'UNVERIFIED'
+    rows = data.get('result_list')
+    if not isinstance(rows, list):
+        return 'UNVERIFIED'
+    return 'NO_OPEN_ORDERS_REPORTED' if not rows else 'OPEN_ORDERS_PRESENT'
+
+
+def buying_power_evidence(price):
+    """Query the broker; do not infer 100%-margin quantity from unknown fields."""
+    if price is None:
+        return 'NOT_CHECKED_NO_VALID_PRICE'
+    r = broker(['orders', 'orderable-quantity', '--exchange', 'NASDAQ',
+                '--code', SYMBOL, '--price', str(price)])
+    if not r['verified']:
+        return 'UNVERIFIED_' + r['reason']
+    return 'BROKER_RESPONSE_RECEIVED_100_PERCENT_FIELD_NOT_VALIDATED'
+
+
+def fills_evidence(now):
+    """A daily query alone cannot reconcile all outstanding orders."""
+    r = broker(['accounts', 'order-fills-daily', '--date', now.strftime('%Y%m%d'),
+                '--order', 'filled-desc', '--side', 'all', '--exchange', 'NASDAQ',
+                '--code', SYMBOL, '--pages', '2'])
+    if not r['verified']:
+        return 'UNVERIFIED_' + r['reason']
+    rows = r['data'].get('result_list')
+    if not isinstance(rows, list):
+        return 'UNVERIFIED_RESPONSE_SHAPE'
+    return 'DAILY_ROWS_RECEIVED_' + str(len(rows)) + '_NOT_FULLY_RECONCILED'
+
+
+def ledger():
+    if not DB.is_file() or not CONTROL.is_file():
+        raise RuntimeError('missing ledger/control')
+    with sqlite3.connect(f'file:{DB.resolve()}?mode=ro', uri=True) as con:
+        m = dict(con.execute('SELECT key,value FROM meta'))
+        pending = con.execute("SELECT COUNT(*) FROM live_order_intents WHERE status NOT IN ('FILLED','CANCELLED','REJECTED')").fetchone()[0]
+        filled_today = con.execute("SELECT COUNT(*) FROM fills WHERE day=?", (datetime.now(NY).date().isoformat(),)).fetchone()[0]
+    control = json.loads(CONTROL.read_text(encoding='utf-8'))
+    if m.get('symbol') != SYMBOL or m.get('profile') != PROFILE or control.get('symbol') != SYMBOL:
+        raise RuntimeError('symbol/profile mismatch')
+    shares = int(m['shares'])
+    cost = Decimal(m['total_cost'])
+    if shares < 0 or cost < 0 or (shares == 0 and cost != 0):
+        raise RuntimeError('invalid ledger position')
+    return m, control, pending, filled_today, shares, cost / shares if shares else None
+
+
+def session():
+    now = datetime.now(NY)
+    try:
+        import exchange_calendars as xcals
+        import pandas as pd
+        cal = xcals.get_calendar('XNYS')
+        label = pd.Timestamp(now.date().isoformat())
+        if not cal.is_session(label):
+            return now, False, 'XNYS_CLOSED'
+        opened = cal.session_open(label).to_pydatetime().astimezone(NY)
+        closed = cal.session_close(label).to_pydatetime().astimezone(NY)
+        return now, opened <= now < closed, 'XNYS_REGULAR' if opened <= now < closed else 'OUTSIDE_REGULAR'
+    except (ImportError, Exception) as exc:
+        return now, False, 'CALENDAR_UNVERIFIED_' + type(exc).__name__
+
+
+def price_from_quote():
+    r = broker(['quotes', 'info', '--exchange', 'NASDAQ', '--code', SYMBOL])
+    if not r['verified']:
+        return None, r['reason']
+    q = r['data']
+    if q.get('stk_cd') != SYMBOL or q.get('stex_tp') != 'ND':
+        return None, 'QUOTE_IDENTITY_MISMATCH'
+    try:
+        p = Decimal(str(q['cur_prc']).strip()).copy_abs()
+        if not p.is_finite() or p <= 0:
+            raise ValueError('invalid')
+    except (KeyError, ValueError, InvalidOperation):
+        return None, 'INVALID_QUOTE'
+    # Quote endpoint may return a last price without a trustworthy update timestamp.
+    return p, 'INDICATIVE_ONLY_TIMESTAMP_NOT_VERIFIED'
+
+
+def evaluate():
+    m, ctl, pending, local_fills, shares, avg = ledger()
+    now, regular, session_reason = session()
+    quote, quote_reason = price_from_quote()
+    open_status = open_orders_evidence()
+    buying_power_status = buying_power_evidence(quote) if regular else 'NOT_CHECKED_MARKET_CLOSED'
+    fills_status = fills_evidence(now) if regular else 'NOT_CHECKED_MARKET_CLOSED'
+    # Never infer current fills from the original seed reconciliation.
+    reasons = ['LIVE_TRANSMISSION_NOT_RELEASED', 'ONGOING_BROKER_FILLS_NOT_RECONCILED',
+               'BROKER_100_PERCENT_ORDERABLE_NOT_VERIFIED', 'AUTHENTICATED_QUOTE_FRESHNESS_NOT_VERIFIED',
+               'LOC_CUTOFF_NOT_VERIFIED']
+    if ctl.get('mode') != 'LIVE_APPROVED' or m.get('execution') != 'APPROVED':
+        reasons.append('ACCOUNT_STOPPED')
+    if not regular:
+        reasons.append(session_reason)
+    if pending:
+        reasons.append('UNRESOLVED_LOCAL_INTENT')
+    if open_status != 'NO_OPEN_ORDERS_REPORTED':
+        reasons.append('BROKER_OPEN_ORDERS_' + open_status)
+    if m.get('pending_reconciliation') != 'NO':
+        reasons.append('LEDGER_PENDING_RECONCILIATION')
+    if m.get('pending_rollover') != 'NO':
+        reasons.append('LEDGER_PENDING_ROLLOVER')
+    if int(m.get('cycle_day', '0')) == 0:
+        reasons.append('DAY1_NOT_STARTED')
+    proposals = []
+    if quote is not None and int(m.get('cycle_day', '0')) > 0:
+        if shares and avg is not None and quote >= avg * Decimal('1.25'):
+            proposals.append({'side': 'SELL', 'reason': 'TAKE_PROFIT_CANDIDATE',
+                              'note': 'EMA trend and completed-close verification required'})
+        elif int(m['cycle_day']) >= 40:
+            proposals.append({'side': 'SELL', 'reason': 'DAY40_CANDIDATE',
+                              'note': 'Rollover and holdings reconciliation required'})
+        else:
+            proposals.append({'side': 'BUY', 'bucket': 'A', 'qty': 1, 'order_type': 'loc',
+                              'note': 'Pre-close verified LOC window and limit price required'})
+            if shares and avg is not None and quote < avg:
+                proposals.append({'side': 'BUY', 'bucket': 'B', 'qty': 1, 'order_type': 'limit',
+                                  'max_price': str(avg), 'note': 'Indicative price only; reverify at submission'})
+    return {
+        'ny_time': now.isoformat(), 'symbol': SYMBOL, 'profile': PROFILE,
+        'control': ctl.get('mode'), 'ledger_execution': m.get('execution'),
+        'cycle': m.get('cycle_number'), 'day': m.get('cycle_day'),
+        'shares': shares, 'avg_usd': str(avg) if avg else None,
+        'indicative_price_usd': str(quote) if quote else None,
+        'quote_status': quote_reason, 'session': session_reason,
+        'broker_open_orders': open_status, 'broker_orderable': buying_power_status,
+        'broker_fills': fills_status, 'local_unresolved_intents': pending,
+        'local_fills_today': local_fills, 'proposals_not_orders': proposals,
+        'order_enabled': False, 'broker_orders_sent': 0, 'blockers': reasons
+    }
+
+
+
+
+def audit_broker_fills(trade_date=None):
+    """Read and store QQQM broker evidence; never modify strategy ledger."""
+    import hashlib
+
+    day = trade_date or datetime.now(NY).strftime("%Y%m%d")
+
+    if len(day) != 8 or not day.isdigit():
+        return {"status": "INVALID_DATE", "broker_orders_sent": 0}
+
+    try:
+        datetime.strptime(day, "%Y%m%d")
+    except ValueError:
+        return {"status": "INVALID_DATE", "broker_orders_sent": 0}
+
+    exe = shutil.which("kiwoomcli") or str(
+        Path.home() / ".local/bin/kiwoomcli"
+    )
+
+    cmd = [
+        exe, "overseas", "accounts", "order-fills-daily",
+        "--date", day,
+        "--order", "filled-desc",
+        "--side", "all",
+        "--exchange", "NASDAQ",
+        "--code", SYMBOL,
+        "--pages", "2",
+        "--profile", PROFILE,
+        "--format", "json",
+    ]
+
+    try:
+        proc = subprocess.run(
+            cmd, capture_output=True, text=True,
+            timeout=45, check=False
+        )
+    except (OSError, subprocess.TimeoutExpired) as exc:
+        return {
+            "status": "UNVERIFIED",
+            "reason": type(exc).__name__,
+            "broker_orders_sent": 0,
+        }
+
+    try:
+        response = json.loads(proc.stdout)
+    except (ValueError, TypeError):
+        # A no-fill message is not proof of full reconciliation.
+        no_fills = "571758" in (proc.stdout + proc.stderr)
+        return {
+            "status": "NO_ROWS_REPORTED_UNVERIFIED"
+                      if no_fills else "UNVERIFIED",
+            "reason": "NO_FILL_MESSAGE" if no_fills
+                      else "NON_JSON_RESPONSE",
+            "trade_date": day,
+            "broker_orders_sent": 0,
+        }
+
+    if not isinstance(response, dict):
+        return {"status": "UNVERIFIED",
+                "reason": "INVALID_RESPONSE",
+                "broker_orders_sent": 0}
+
+    if proc.returncode != 0 or str(
+        response.get("return_code")
+    ) != "0":
+        return {
+            "status": "UNVERIFIED",
+            "reason": "BROKER_ERROR",
+            "broker_return_code": response.get("return_code"),
+            "broker_orders_sent": 0,
+        }
+
+    rows = response.get("result_list")
+    if not isinstance(rows, list):
+        return {"status": "UNVERIFIED",
+                "reason": "INVALID_RESULT_LIST",
+                "broker_orders_sent": 0}
+
+    summary = []
+    for row in rows:
+        if not isinstance(row, dict) or row.get("stk_cd") != SYMBOL:
+            return {"status": "UNVERIFIED",
+                    "reason": "INVALID_SYMBOL_OR_ROW",
+                    "broker_orders_sent": 0}
+
+        try:
+            qty = int(row["cntr_qty"])
+            price = Decimal(str(row["cntr_uv"]))
+            remaining = int(row["ord_remnq"])
+            order_no = str(row["ord_no"]).strip()
+            side = row["slby_tp_nm"]
+            if (not order_no or qty < 0 or remaining < 0
+                    or not price.is_finite()
+                    or (qty > 0 and price <= 0)
+                    or side not in ("매수", "매도")):
+                raise ValueError()
+        except (KeyError, ValueError, InvalidOperation):
+            return {"status": "UNVERIFIED",
+                    "reason": "INVALID_FILL_FIELDS",
+                    "broker_orders_sent": 0}
+
+        summary.append({
+            "order_no": order_no,
+            "side": side,
+            "filled_qty": qty,
+            "fill_price": str(price),
+            "remaining_qty": remaining,
+            "status": row.get("ord_stat_nm"),
+        })
+
+    STATE.mkdir(parents=True, exist_ok=True)
+    journal = STATE / "qqqm_unified_order_journal.sqlite3"
+
+    raw = json.dumps(response, ensure_ascii=False, sort_keys=True)
+    digest = hashlib.sha256(raw.encode("utf-8")).hexdigest()
+
+    with sqlite3.connect(journal, timeout=15) as con:
+        con.execute("""
+            CREATE TABLE IF NOT EXISTS broker_audit_snapshots (
+                snapshot_hash TEXT PRIMARY KEY,
+                trade_date TEXT NOT NULL,
+                observed_utc TEXT NOT NULL,
+                row_count INTEGER NOT NULL,
+                raw_json TEXT NOT NULL
+            )
+        """)
+        con.execute("""
+            INSERT OR IGNORE INTO broker_audit_snapshots
+            VALUES (?, ?, ?, ?, ?)
+        """, (
+            digest, day,
+            datetime.now(timezone.utc).isoformat(),
+            len(rows), raw
+        ))
+
+    return {
+        "status": "RAW_EVIDENCE_SAVED",
+        "trade_date": day,
+        "rows_received": len(rows),
+        "orders": summary,
+        "strategy_ledger_writes": 0,
+        "broker_orders_sent": 0,
+        "reconciliation": "OBSERVATION_ONLY",
+    }
+
+
+
+def reconcile_broker_fills():
+    """Compare stored broker evidence to the seed and ledger, read-only."""
+    journal = STATE / "qqqm_unified_order_journal.sqlite3"
+
+    if not journal.is_file():
+        return {"status": "BLOCKED", "reason": "NO_AUDIT_JOURNAL"}
+
+    with sqlite3.connect(journal) as con:
+        rows = con.execute("""
+            SELECT raw_json
+            FROM broker_audit_snapshots
+            WHERE trade_date = '20261105'
+            ORDER BY observed_utc DESC
+            LIMIT 1
+        """).fetchall()
+
+    if len(rows) != 1:
+        return {"status": "BLOCKED", "reason": "SEED_EVIDENCE_MISSING"}
+
+    response = json.loads(rows[0][0])
+    fills = response.get("result_list")
+
+    if not isinstance(fills, list):
+        return {"status": "BLOCKED", "reason": "INVALID_EVIDENCE"}
+
+    seed = [
+        r for r in fills
+        if isinstance(r, dict)
+        and str(r.get("ord_no", "")).strip() == "000042873"
+        and r.get("stk_cd") == SYMBOL
+    ]
+
+    if len(seed) != 1:
+        return {"status": "BLOCKED", "reason": "SEED_NOT_UNIQUE"}
+
+    r = seed[0]
+
+    try:
+        qty = int(r["cntr_qty"])
+        remaining = int(r["ord_remnq"])
+        price = Decimal(str(r["cntr_uv"]))
+    except (KeyError, ValueError, InvalidOperation):
+        return {"status": "BLOCKED", "reason": "INVALID_SEED_FIELDS"}
+
+    if (
+        qty != 1
+        or remaining != 0
+        or price != Decimal("276.7300")
+        or r.get("slby_tp_nm") != "매수"
+        or r.get("ord_stat_nm") != "체결완료"
+    ):
+        return {"status": "BLOCKED", "reason": "SEED_MISMATCH"}
+
+    m, ctl, pending, local_fills, shares, avg = ledger()
+
+    if shares != 1 or avg != Decimal("276.7300"):
+        return {
+            "status": "REVIEW_REQUIRED",
+            "reason": "LEDGER_DIFFERS_FROM_INITIAL_SEED",
+            "ledger_shares": shares,
+            "ledger_avg": str(avg),
+            "broker_orders_sent": 0
+        }
+
+    with sqlite3.connect(journal) as con:
+        all_snapshots = con.execute("""
+            SELECT trade_date, raw_json
+            FROM broker_audit_snapshots
+        """).fetchall()
+
+    observed = {}
+    for trade_date, raw in all_snapshots:
+        data = json.loads(raw)
+        entries = data.get("result_list", [])
+        if not isinstance(entries, list):
+            return {"status": "BLOCKED", "reason": "INVALID_SNAPSHOT"}
+
+        for item in entries:
+            if not isinstance(item, dict):
+                return {"status": "BLOCKED", "reason": "INVALID_ROW"}
+            if item.get("stk_cd") != SYMBOL:
+                return {"status": "BLOCKED", "reason": "SYMBOL_MISMATCH"}
+
+            ref = str(item.get("ord_no", "")).strip()
+            if not ref:
+                return {"status": "BLOCKED", "reason": "MISSING_ORDER_REF"}
+
+            key = (trade_date, ref)
+            if key in observed and observed[key] != item:
+                return {
+                    "status": "REVIEW_REQUIRED",
+                    "reason": "ORDER_SNAPSHOT_CHANGED",
+                    "order_ref": ref,
+                    "broker_orders_sent": 0
+                }
+            observed[key] = item
+
+    other_orders = [
+        {"date": day, "order_ref": ref}
+        for day, ref in observed
+        if not (day == "20261105" and ref == "000042873")
+    ]
+
+    return {
+        "status": "SEED_MATCHED_REVIEW_ONLY"
+                  if not other_orders else "REVIEW_REQUIRED",
+        "seed_order_ref": "000042873",
+        "seed_qty": 1,
+        "seed_price": "276.7300",
+        "ledger_shares": shares,
+        "ledger_avg": str(avg),
+        "other_observed_orders": other_orders,
+        "ongoing_reconciliation": "NOT_COMPLETE",
+        "strategy_ledger_writes": 0,
+        "broker_orders_sent": 0
+    }
+
+
+
+
+def verified_orderable_quantity(price):
+    """Check broker's 100% cash-margin orderable quantity."""
+    from decimal import Decimal, InvalidOperation
+
+    exe = shutil.which("kiwoomcli") or str(
+        Path.home() / ".local/bin/kiwoomcli"
+    )
+
+    cmd = [
+        exe,
+        "overseas", "orders", "orderable-quantity",
+        "--exchange", "NASDAQ",
+        "--code", SYMBOL,
+        "--price", str(price),
+        "--profile", PROFILE,
+        "--format", "json",
+        "--named"
+    ]
+
+    try:
+        proc = subprocess.run(
+            cmd,
+            capture_output=True,
+            text=True,
+            timeout=30,
+            check=False
+        )
+    except (OSError, subprocess.TimeoutExpired):
+        return False, "ORDERABLE_API_UNAVAILABLE"
+
+    if proc.returncode != 0:
+        return False, "ORDERABLE_API_FAILED"
+
+    try:
+        data = json.loads(proc.stdout)
+    except (ValueError, TypeError):
+        return False, "ORDERABLE_INVALID_JSON"
+
+    if not isinstance(data, dict):
+        return False, "ORDERABLE_INVALID_RESPONSE"
+
+    if str(data.get("return_code")) != "0":
+        return False, "ORDERABLE_BROKER_ERROR"
+
+    try:
+        margin = str(
+            data["적용증거금율"]
+        ).strip().replace("%", "")
+
+        available = int(
+            str(data["증거금100%종목 주문가능수량"]).strip()
+        )
+
+        cash = Decimal(
+            str(data["주문가능현금"]).replace(",", "").strip()
+        )
+
+        currency = str(data["통화"]).strip()
+
+        margin_value = Decimal(margin)
+        price_value = Decimal(str(price))
+
+    except (
+        KeyError, ValueError, TypeError,
+        InvalidOperation
+    ):
+        return False, "ORDERABLE_FIELDS_UNVERIFIED"
+
+    if currency != "USD":
+        return False, "CURRENCY_NOT_USD"
+
+    if margin_value != Decimal("100"):
+        return False, "CASH_MARGIN_NOT_100_PERCENT"
+
+    if not cash.is_finite() or cash < price_value:
+        return False, "INSUFFICIENT_CASH"
+
+    if available < 1:
+        return False, "INSUFFICIENT_ORDERABLE_QUANTITY"
+
+    return True, "CASH_BUYING_POWER_VERIFIED"
+
+
+def transmit_live_order(bucket, side, qty, price):
+    """Fail-closed Kiwoom order transport. Never auto-retry."""
+    import uuid
+
+    now, regular, session_status = session()
+    m, ctl, pending, _, shares, avg = ledger()
+
+    if not regular:
+        return {"status": "BLOCKED", "reason": session_status}
+
+    if ctl.get("mode") != "LIVE_APPROVED":
+        return {"status": "BLOCKED", "reason": "CONTROL_STOPPED"}
+
+    if m.get("execution") != "APPROVED":
+        return {"status": "BLOCKED", "reason": "LEDGER_NOT_APPROVED"}
+
+    if m.get("pending_reconciliation") != "NO":
+        return {"status": "BLOCKED", "reason": "RECONCILIATION_PENDING"}
+
+    if m.get("pending_rollover") != "NO":
+        return {"status": "BLOCKED", "reason": "ROLLOVER_PENDING"}
+
+    if pending:
+        return {"status": "BLOCKED", "reason": "UNRESOLVED_INTENT"}
+
+    if side != "BUY" or bucket not in ("A", "B") or qty != 1:
+        return {
+            "status": "BLOCKED",
+            "reason": "ONLY_ONE_SHARE_AB_BUY_IMPLEMENTED"
+        }
+
+    try:
+        price = Decimal(str(price))
+        if not price.is_finite() or price <= 0:
+            raise ValueError()
+        price = price.quantize(Decimal("0.01"))
+    except (InvalidOperation, ValueError):
+        return {"status": "BLOCKED", "reason": "INVALID_PRICE"}
+
+
+    orderable_ok, orderable_reason = (
+        verified_orderable_quantity(price)
+    )
+
+    if not orderable_ok:
+        return {
+            "status": "BLOCKED",
+            "reason": orderable_reason,
+            "broker_orders_sent": 0
+        }
+
+    # No verified live quote/LOC cutoff yet.
+    # A real order must not be released on a stale quote.
+    return {
+        "status": "BLOCKED",
+        "reason": "LIVE_QUOTE_AND_LOC_CUTOFF_NOT_VERIFIED",
+        "bucket": bucket,
+        "side": side,
+        "qty": qty,
+        "price": str(price),
+        "broker_orders_sent": 0
+    }
+
+
+def kiwoom_confirmed_buy_transport(bucket, price, intent_id):
+    """Real-order transport. Call only after all safety gates pass.
+
+    An ambiguous response MUST be treated as potentially submitted.
+    Never retry this intent automatically.
+    """
+    order_type = "loc" if bucket == "A" else "limit"
+
+    exe = shutil.which("kiwoomcli") or str(
+        Path.home() / ".local/bin/kiwoomcli"
+    )
+
+    cmd = [
+        exe, "overseas", "orders", "buy",
+        "--exchange", "NASDAQ",
+        "--code", SYMBOL,
+        "--qty", "1",
+        "--order-type", order_type,
+        "--price", str(price),
+        "--profile", PROFILE,
+        "--format", "json",
+        "--confirm"
+    ]
+
+    try:
+        proc = subprocess.run(
+            cmd,
+            capture_output=True,
+            text=True,
+            timeout=45,
+            check=False
+        )
+    except (OSError, subprocess.TimeoutExpired) as exc:
+        return {
+            "status": "SUBMISSION_UNKNOWN_DO_NOT_RETRY",
+            "intent_id": intent_id,
+            "reason": type(exc).__name__
+        }
+
+    try:
+        response = json.loads(proc.stdout)
+    except (ValueError, TypeError):
+        return {
+            "status": "SUBMISSION_UNKNOWN_DO_NOT_RETRY",
+            "intent_id": intent_id,
+            "exit_code": proc.returncode
+        }
+
+    if not isinstance(response, dict):
+        return {
+            "status": "SUBMISSION_UNKNOWN_DO_NOT_RETRY",
+            "intent_id": intent_id
+        }
+
+    return {
+        "status": "BROKER_RESPONSE_RECEIVED_RECONCILIATION_REQUIRED",
+        "intent_id": intent_id,
+        "exit_code": proc.returncode,
+        "broker_return_code": response.get("return_code"),
+        "broker_order_ref": response.get("ord_no"),
+        "raw_response": response
+    }
+
+
+
+def submit_buy_once(bucket, price):
+    """One-way live order path: durable intent before transmission, never retry.
+
+    This function is intentionally gated by transmit_live_order(), which currently
+    cannot return READY until broker quote freshness and LOC rules are verified.
+    """
+    import uuid
+
+    if bucket not in ("A", "B"):
+        return {"status": "BLOCKED", "reason": "INVALID_BUCKET"}
+    gate = transmit_live_order(bucket, "BUY", 1, price)
+    if gate.get("status") != "READY":
+        return {"status": "BLOCKED", "reason": gate.get("reason", "SAFETY_GATE_NOT_RELEASED"), "broker_orders_sent": 0}
+
+    now, regular, reason = session()
+    m, ctl, pending, _, _, _ = ledger()
+    if not regular or ctl.get("mode") != "LIVE_APPROVED" or m.get("execution") != "APPROVED" or pending:
+        return {"status": "BLOCKED", "reason": "SESSION_OR_LEDGER_NOT_READY", "broker_orders_sent": 0}
+    if open_orders_evidence() != "NO_OPEN_ORDERS_REPORTED":
+        return {"status": "BLOCKED", "reason": "OPEN_ORDERS_NOT_CLEARED", "broker_orders_sent": 0}
+
+    day = now.date().isoformat()
+    cycle = int(m["cycle_number"])
+    intent_id = uuid.uuid4().hex
+    journal = STATE / "qqqm_unified_order_journal.sqlite3"
+    STATE.mkdir(parents=True, exist_ok=True)
+
+    # SQLite IMMEDIATE lock serializes writers before checking for existing
+    # A/B submissions. No broker call occurs while the database is locked.
+    with sqlite3.connect(journal, timeout=30, isolation_level=None) as con:
+        con.execute("BEGIN IMMEDIATE")
+        try:
+            con.execute("""CREATE TABLE IF NOT EXISTS live_buy_intents (
+                intent_id TEXT PRIMARY KEY,
+                trade_date TEXT NOT NULL,
+                cycle_number INTEGER NOT NULL,
+                bucket TEXT NOT NULL,
+                symbol TEXT NOT NULL,
+                qty INTEGER NOT NULL,
+                limit_price TEXT NOT NULL,
+                status TEXT NOT NULL,
+                broker_order_ref TEXT,
+                created_utc TEXT NOT NULL,
+                updated_utc TEXT NOT NULL,
+                UNIQUE(trade_date, cycle_number, bucket, symbol)
+            )""")
+            # An unresolved submission in either bucket blocks further buys.
+            unresolved = con.execute("""SELECT intent_id FROM live_buy_intents
+                WHERE symbol=? AND status NOT IN ('FILLED','CANCELLED','REJECTED') LIMIT 1""", (SYMBOL,)).fetchone()
+            existing = con.execute("""SELECT intent_id,status FROM live_buy_intents
+                WHERE trade_date=? AND cycle_number=? AND bucket=? AND symbol=?""",
+                (day, cycle, bucket, SYMBOL)).fetchone()
+            if unresolved or existing:
+                con.execute("ROLLBACK")
+                return {"status": "BLOCKED", "reason": "EXISTING_OR_UNRESOLVED_INTENT", "broker_orders_sent": 0}
+            stamp = datetime.now(timezone.utc).isoformat()
+            con.execute("""INSERT INTO live_buy_intents
+                (intent_id,trade_date,cycle_number,bucket,symbol,qty,limit_price,status,
+                 broker_order_ref,created_utc,updated_utc)
+                VALUES (?,?,?,?,?,?,?,?,?,?,?)""",
+                (intent_id,day,cycle,bucket,SYMBOL,1,str(price),"SUBMISSION_UNKNOWN",None,stamp,stamp))
+            con.execute("COMMIT")
+        except BaseException:
+            if con.in_transaction:
+                con.execute("ROLLBACK")
+            raise
+
+    # Once an intent is committed, any exception or timeout must NEVER trigger
+    # an automatic resend. Reconcile with broker by order number and date.
+    try:
+        result = kiwoom_confirmed_buy_transport(bucket, price, intent_id)
+    except BaseException as exc:
+        return {"status": "SUBMISSION_UNKNOWN_DO_NOT_RETRY", "intent_id": intent_id,
+                "reason": type(exc).__name__, "broker_orders_sent": "UNKNOWN"}
+    ref = result.get("broker_order_ref")
+    acknowledged = (result.get("status") == "BROKER_RESPONSE_RECEIVED_RECONCILIATION_REQUIRED"
+                    and str(result.get("broker_return_code")) == "0"
+                    and result.get("exit_code") == 0 and bool(ref))
+    status = "BROKER_ACK_RECONCILIATION_REQUIRED" if acknowledged else "SUBMISSION_UNKNOWN"
+    try:
+        with sqlite3.connect(journal, timeout=30) as con:
+            con.execute("""UPDATE live_buy_intents
+                SET status=?, broker_order_ref=?, updated_utc=?
+                WHERE intent_id=? AND status='SUBMISSION_UNKNOWN'""",
+                (status, str(ref) if ref else None,
+                 datetime.now(timezone.utc).isoformat(), intent_id))
+    except sqlite3.Error:
+        return {"status": "SUBMISSION_UNKNOWN_DO_NOT_RETRY", "intent_id": intent_id,
+                "reason": "JOURNAL_UPDATE_FAILED"}
+    return {"status": status, "intent_id": intent_id, "broker_order_ref": ref,
+            "fill_status": "NOT_VERIFIED", "automatic_retry": False}
+
+
+def sync_live_buy_fills(trade_date):
+    """Persist incremental broker fills for matched live-buy intents.
+
+    Does not mutate strategy holdings, send orders, or retry orders.
+    """
+    import re
+    from decimal import Decimal, InvalidOperation
+
+    if not re.fullmatch(r"20[0-9]{6}", trade_date):
+        return {"status": "BLOCKED", "reason": "INVALID_DATE"}
+
+    exe = shutil.which("kiwoomcli") or str(
+        Path.home() / ".local/bin/kiwoomcli"
+    )
+
+    cmd = [
+        exe, "overseas", "accounts", "order-fills-daily",
+        "--date", trade_date,
+        "--order", "filled-desc",
+        "--side", "all",
+        "--exchange", "NASDAQ",
+        "--code", SYMBOL,
+        "--pages", "2",
+        "--profile", PROFILE,
+        "--format", "json"
+    ]
+
+    try:
+        proc = subprocess.run(
+            cmd, capture_output=True, text=True,
+            timeout=45, check=False
+        )
+    except (OSError, subprocess.TimeoutExpired) as exc:
+        return {
+            "status": "BLOCKED",
+            "reason": type(exc).__name__
+        }
+
+    try:
+        data = json.loads(proc.stdout)
+    except (ValueError, TypeError):
+        return {
+            "status": "BLOCKED",
+            "reason": "BROKER_RESPONSE_UNVERIFIED"
+        }
+
+    if (
+        proc.returncode != 0
+        or not isinstance(data, dict)
+        or str(data.get("return_code")) != "0"
+        or not isinstance(data.get("result_list"), list)
+    ):
+        return {
+            "status": "BLOCKED",
+            "reason": "BROKER_FILLS_UNVERIFIED"
+        }
+
+    # Validate the entire broker response before any database writes.
+    observed = {}
+
+    for row in data["result_list"]:
+        if not isinstance(row, dict):
+            return {"status": "BLOCKED", "reason": "INVALID_ROW"}
+
+        if row.get("stk_cd") != SYMBOL:
+            return {
+                "status": "BLOCKED",
+                "reason": "SYMBOL_MISMATCH"
+            }
+
+        ref = str(row.get("ord_no", "")).strip()
+        side = str(row.get("slby_tp_nm", "")).strip()
+
+        if not ref or side not in ("매수", "매도"):
+            return {
+                "status": "BLOCKED",
+                "reason": "ORDER_ID_OR_SIDE_INVALID"
+            }
+
+        try:
+            qty = int(str(row["cntr_qty"]).strip())
+            price = Decimal(str(row["cntr_uv"]).strip())
+            remaining = int(str(row["ord_remnq"]).strip())
+
+            if (
+                qty < 0 or remaining < 0
+                or not price.is_finite()
+                or (qty > 0 and price <= 0)
+            ):
+                raise ValueError()
+
+        except (
+            KeyError, ValueError, TypeError, InvalidOperation
+        ):
+            return {
+                "status": "BLOCKED",
+                "reason": "INVALID_FILL_VALUES"
+            }
+
+        # The broker's cntr_qty is treated as cumulative.
+        # Duplicate order rows are rejected, not summed.
+        if ref in observed:
+            return {
+                "status": "BLOCKED",
+                "reason": "DUPLICATE_ORDER_ROWS"
+            }
+
+        observed[ref] = {
+            "qty": qty,
+            "price": str(price),
+            "side": side,
+            "remaining": remaining
+        }
+
+    journal = STATE / "qqqm_unified_order_journal.sqlite3"
+
+    if not journal.exists():
+        return {
+            "status": "BLOCKED",
+            "reason": "ORDER_JOURNAL_NOT_FOUND"
+        }
+
+    updates = []
+    unknown = []
+
+    try:
+        with sqlite3.connect(journal, timeout=30) as con:
+            con.execute("BEGIN IMMEDIATE")
+
+            table = con.execute("""
+                SELECT name FROM sqlite_master
+                WHERE type='table' AND name='live_buy_intents'
+            """).fetchone()
+
+            if table is None:
+                return {
+                    "status": "BLOCKED",
+                    "reason": "LIVE_INTENTS_TABLE_MISSING"
+                }
+
+            con.execute("""
+                CREATE TABLE IF NOT EXISTS
+                live_buy_fill_progress (
+                    intent_id TEXT PRIMARY KEY,
+                    broker_order_ref TEXT NOT NULL,
+                    cumulative_qty INTEGER NOT NULL,
+                    last_reported_price TEXT NOT NULL,
+                    updated_utc TEXT NOT NULL
+                )
+            """)
+
+            con.execute("""
+                CREATE TABLE IF NOT EXISTS
+                live_buy_fill_deltas (
+                    intent_id TEXT NOT NULL,
+                    cumulative_qty INTEGER NOT NULL,
+                    delta_qty INTEGER NOT NULL,
+                    reported_price TEXT NOT NULL,
+                    observed_utc TEXT NOT NULL,
+                    PRIMARY KEY (intent_id, cumulative_qty)
+                )
+            """)
+
+            for ref, item in observed.items():
+                matches = con.execute("""
+                    SELECT intent_id, qty
+                    FROM live_buy_intents
+                    WHERE broker_order_ref=?
+                      AND symbol=?
+                """, (ref, SYMBOL)).fetchall()
+
+                if not matches:
+                    # The original seed order may be present in daily results;
+                    # it was reconciled separately and must not be re-applied.
+                    if trade_date == "20261105" and ref == "000042873" and item["side"] == "매수":
+                        continue
+                    raise ValueError("UNMATCHED_BROKER_ORDER_" + ref)
+
+                if len(matches) != 1:
+                    raise ValueError("AMBIGUOUS_ORDER_REFERENCE")
+
+                intent_id, ordered_qty = matches[0]
+
+                if item["side"] != "매수":
+                    raise ValueError("MATCHED_ORDER_NOT_BUY")
+
+                current = item["qty"]
+
+                if current > int(ordered_qty):
+                    raise ValueError("FILL_EXCEEDS_ORDER_QUANTITY")
+
+                prior_row = con.execute("""
+                    SELECT cumulative_qty
+                    FROM live_buy_fill_progress
+                    WHERE intent_id=?
+                """, (intent_id,)).fetchone()
+
+                previous = int(prior_row[0]) if prior_row else 0
+
+                if current < previous:
+                    raise ValueError("CUMULATIVE_FILL_DECREASED")
+
+                if current == previous:
+                    continue
+
+                delta = current - previous
+                timestamp = datetime.now(
+                    timezone.utc
+                ).isoformat()
+
+                con.execute("""
+                    INSERT INTO live_buy_fill_deltas
+                    (intent_id, cumulative_qty, delta_qty,
+                     reported_price, observed_utc)
+                    VALUES (?, ?, ?, ?, ?)
+                """, (
+                    intent_id, current, delta,
+                    item["price"], timestamp
+                ))
+
+                con.execute("""
+                    INSERT INTO live_buy_fill_progress
+                    (intent_id, broker_order_ref,
+                     cumulative_qty, last_reported_price,
+                     updated_utc)
+                    VALUES (?, ?, ?, ?, ?)
+                    ON CONFLICT(intent_id) DO UPDATE SET
+                        cumulative_qty=excluded.cumulative_qty,
+                        last_reported_price=excluded.last_reported_price,
+                        updated_utc=excluded.updated_utc
+                """, (
+                    intent_id, ref, current,
+                    item["price"], timestamp
+                ))
+
+                updates.append({
+                    "order_ref": ref,
+                    "intent_id": intent_id,
+                    "previous_qty": previous,
+                    "current_qty": current,
+                    "new_fill_qty": delta
+                })
+
+    except (sqlite3.Error, ValueError) as exc:
+        return {
+            "status": "BLOCKED",
+            "reason": str(exc)[:160],
+            "ledger_writes": 0,
+            "broker_orders_sent": 0
+        }
+
+    return {
+        "status": "FILL_PROGRESS_SAVED_REVIEW_ONLY",
+        "trade_date": trade_date,
+        "new_fill_events": updates,
+        "unmatched_order_refs": unknown,
+        "strategy_ledger_writes": 0,
+        "broker_orders_sent": 0,
+        "ongoing_reconciliation": "NOT_COMPLETE"
+    }
+
+
+def main():
+    p = argparse.ArgumentParser(description=__doc__)
+    p.add_argument('action', choices=['status', 'once', 'watch', 'audit', 'reconcile', 'sync-fills'])
+    p.add_argument('--interval-seconds', type=int, default=300)
+    p.add_argument("--audit-date", default=None)
+    p.add_argument("--sync-date", default=None)
+    a = p.parse_args()
+    if a.action == "sync-fills":
+        date = a.sync_date or datetime.now(NY).strftime("%Y%m%d")
+        print(json.dumps(
+            sync_live_buy_fills(date),
+            ensure_ascii=False,
+            default=str
+        ))
+        return
+    if a.action == "reconcile":
+        event("BROKER_RECONCILIATION", **reconcile_broker_fills())
+        return
+    if a.action == "audit":
+        event("BROKER_FILL_AUDIT", **audit_broker_fills(a.audit_date))
+        return
+    if a.action == 'watch' and not 60 <= a.interval_seconds <= 3600:
+        p.error('interval must be 60..3600 seconds')
+    try:
+      while True:
+        try:
+            result = evaluate()
+            event('UNIFIED_CYCLE', **result)
+        except (RuntimeError, ValueError, sqlite3.Error, OSError, KeyError) as e:
+            event('BLOCKED', reason=type(e).__name__, detail=str(e)[:240], broker_orders_sent=0)
+            if a.action != 'watch':
+                sys.exit(2)
+        if a.action != 'watch':
+            break
+        time.sleep(a.interval_seconds)
+    except KeyboardInterrupt:
+        print('QQQM AUTO TRADING STOPPED | NO ORDERS SUBMITTED')
+
+
+if __name__ == '__main__':
+    main()

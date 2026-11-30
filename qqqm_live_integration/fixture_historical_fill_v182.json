@@ -1,0 +1,1 @@
+{"result_list":[{"ord_no":"000042873","crnc_code":"USD","stk_cd":"QQQM","ord_qty":"000000000001","cntr_qty":"000000000001","cncl_qty":"000000000000","ord_remnq":"000000000000","cntr_uv":"276.7300","ord_stat_nm":"체결완료","slby_tp_nm":"매수","comm_ord_tp_nm":"REST API","cntr_time":"23:43:57"}],"return_code":0,"return_msg":"계좌별 체결내역이 조회되었습니다."}

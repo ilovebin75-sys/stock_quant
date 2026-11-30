@@ -1,0 +1,1 @@
+V177 OFFLINE historical broker reconciliation only. No order submission, no real database modifications. Run: python -B qqqm_live_integration/broker_reconcile_v177.py --reconcile-offline-v177. Historical response fixture is reconstructed from user-shared account responses and contains no credentials. Does not authenticate new-order ACK or individual fills.

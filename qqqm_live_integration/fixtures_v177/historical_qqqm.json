@@ -1,0 +1,45 @@
+{
+  "orders_by_period": {
+    "result_list": [
+      {
+        "ord_dt": "20261105",
+        "ord_no": "000042873",
+        "stk_cd": "QQQM",
+        "slby_tp_nm": "매수",
+        "ord_qty": "000000000001",
+        "cntr_qty": "000000000001",
+        "ord_remnq": "000000000000",
+        "cncl_qty": "000000000000",
+        "mdfy_qty": "000000000000",
+        "cntr_uv": "276.7300",
+        "cntr_amt": "276.7300"
+      }
+    ],
+    "return_code": 0
+  },
+  "order_fills_daily": {
+    "result_list": [
+      {
+        "ord_no": "000042873",
+        "stk_cd": "QQQM",
+        "slby_tp_nm": "매수",
+        "ord_qty": "000000000001",
+        "cntr_qty": "000000000001",
+        "ord_remnq": "000000000000",
+        "cncl_qty": "000000000000",
+        "mdfy_qty": "000000000000",
+        "cntr_uv": "276.7300",
+        "ord_stat_nm": "체결완료"
+      }
+    ],
+    "return_code": 0
+  },
+  "order_fills_today": {
+    "result_list": [],
+    "return_code": 0
+  },
+  "open_orders": {
+    "error_code": 571758,
+    "error_message": "571758:해당 계좌의미체결내역이 없습니다."
+  }
+}

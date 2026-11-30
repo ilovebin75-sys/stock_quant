@@ -1,0 +1,8 @@
+{
+  "cash":{"result_list":[{"crnc_code":"USD","fc_entra":"25.43","fc_ord_alowa":"894.01"}],"return_code":0},
+  "detail":{"d0_setl_dt":"20261110","d0_usd_fx_entr":"25.430","d1_setl_dt":"20261111","d1_usd_fx_entr":"894.020","d1_usd_sell_excta":"868.590","return_code":0},
+  "currency":{"result_list":[{"crnc_code":"USD","fx_entr":"894.02"}],"return_code":0},
+  "open_orders":{"return_code":571758,"return_msg":"해당 계좌의미체결내역이 없습니다."},
+  "quote":{"stk_cd":"QQQM","stex_tp":"ND","buy_1bid":"-277.2700","sel_1bid":"-277.2900","buy_1bid_req":"90","sel_1bid_req":"740","dt":"20261110","bid_tm":"15:45","return_code":0},
+  "dryrun":{"message":"주문은 아직 전송되지 않았습니다. 실제 전송하려면 같은 명령에 --confirm을 붙여 다시 실행하세요.","order":{"kind":"미국주식 매수","exchange":"NASDAQ","code":"QQQM","quantity":"1","order_type":"LOC","price":"305.02"}}
+}

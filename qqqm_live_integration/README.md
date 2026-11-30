@@ -1,0 +1,1 @@
+Live read-only QQQM balance/ledger schema inspection. Does not submit orders. Replace qqqm_live_integration/qqqm.py only. Run --live-check. Review QQQM candidate quantities and initial ledger row before enabling any trading.

@@ -1,0 +1,1 @@
+V175: Production read-only compatibility audit. Run python -B qqqm_live_integration/production_compat_audit_v175.py --audit-production-compat-v175. No broker commands, no SQL writes. This checks structural compatibility only, not live authorization.\n

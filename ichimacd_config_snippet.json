@@ -1,0 +1,29 @@
+{
+  "_설명": "qt_config.json 의 strategies 에 아래 qqq_im 항목을 붙여 넣으세요. enabled=false 상태로 DRY-RUN 부터 확인합니다. 종목(symbol)은 다른 전략과 겹치면 안 됩니다.",
+  "qqq_im": {
+    "enabled": false,
+    "module": "ichimacd",
+    "symbol": "QQQ",
+    "exchange": "NASDAQ",
+    "avg_cost_field": "frgn_stk_book_uv",
+    "max_order_notional_usd": "1500",
+    "history_start": "20261117",
+    "initial_position": {"shares": 0, "avg_cost": "0"},
+    "sell_enabled": false,
+    "auto_rebase_manual_sell": true,
+    "params": {
+      "budget_usd": "1400",
+      "max_qty": 10,
+      "min_bars": 150,
+      "o_start_ny": "09:30",
+      "o_end_ny": "09:45",
+      "o_ref_multiplier": "1.03",
+      "x_ref_multiplier": "0.97",
+      "macd_fast": 12, "macd_slow": 26, "macd_signal": 9,
+      "tenkan": 9, "kijun": 26, "span_b": 52, "shift": 26,
+      "entry_require": ["macd_golden", "above_cloud", "tk_bull", "chikou"],
+      "exit_any": ["below_cloud"],
+      "half_on": "macd_dead"
+    }
+  }
+}

@@ -1,0 +1,36 @@
+{
+  "status": "V167_ONLINE_BACKUP_AND_ISOLATED_RESTORE_VERIFIED",
+  "backup_dir": "/Users/dbseo/stock_quant/qqqm_live_integration/backups/pre_bootstrap_v167_20261110T195053047230Z",
+  "backup_files": {
+    "ledger": {
+      "path": "/Users/dbseo/stock_quant/qqqm_live_integration/backups/pre_bootstrap_v167_20261110T195053047230Z/ledger.sqlite3",
+      "bytes": 20480,
+      "sha256": "da21ebad8a36af10c9413e39a3737db864a1d20c391799714ca9febc1c411314",
+      "validation": {
+        "quick_check": "ok",
+        "required_schema_verified": true,
+        "initial_position_verified": true,
+        "journal_rows": 0
+      },
+      "isolated_restore_verified": true
+    },
+    "journal": {
+      "path": "/Users/dbseo/stock_quant/qqqm_live_integration/backups/pre_bootstrap_v167_20261110T195053047230Z/journal.sqlite3",
+      "bytes": 20480,
+      "sha256": "501b6a90b72243d0154993530bf3a713f600df85fcf303a274bbb608b71294e6",
+      "validation": {
+        "quick_check": "ok",
+        "required_schema_verified": true,
+        "initial_position_verified": false,
+        "journal_rows": 0
+      },
+      "isolated_restore_verified": true
+    }
+  },
+  "restore_tests_passed": true,
+  "real_strategy_ledger_written": false,
+  "real_journal_written": false,
+  "real_checkpoint_written": false,
+  "broker_orders_sent": 0,
+  "safe_to_enable_live_orders": false
+}

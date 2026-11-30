@@ -1,0 +1,7 @@
+{
+  "host": "YOUR_HOST",
+  "port": 587,
+  "user": "YOUR_USER",
+  "password": "YOUR_PASSWORD",
+  "to": "YOUR_TO"
+}

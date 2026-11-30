@@ -1,0 +1,559 @@
+{
+  "checked_at_utc": "2026-11-08T08:30:34.797183+00:00",
+  "bot_file": "/Users/dbseo/stock_quant/qqqm_live_auto.py",
+  "live_order_authorized": false,
+  "broker_orders_sent_by_this_checker": 0,
+  "tests": {
+    "test-sell-rules": {
+      "exit_code": 0,
+      "data": {
+        "status": "PASS",
+        "tests": [
+          {
+            "name": "TP_25_PERCENT",
+            "passed": true
+          },
+          {
+            "name": "TP_50_PERCENT",
+            "passed": true
+          },
+          {
+            "name": "TP_MIN_ONE",
+            "passed": true
+          },
+          {
+            "name": "DAY40_25_PERCENT",
+            "passed": true
+          },
+          {
+            "name": "DAY40_MIN_ONE",
+            "passed": true
+          },
+          {
+            "name": "TP_PRIORITY_DAY40",
+            "passed": true
+          },
+          {
+            "name": "NO_SIGNAL",
+            "passed": true
+          },
+          {
+            "name": "NEGATIVE_PRICE",
+            "passed": true
+          },
+          {
+            "name": "ZERO_DAY",
+            "passed": true
+          },
+          {
+            "name": "MISSING_EMA",
+            "passed": true
+          }
+        ],
+        "broker_orders_sent": 0,
+        "note": "Pure calculation tests only; no market-data or broker execution verification"
+      },
+      "stderr_tail": ""
+    },
+    "test-order-ack": {
+      "exit_code": 0,
+      "data": {
+        "status": "PASS",
+        "tests": [
+          {
+            "name": "VALID_ACK",
+            "passed": true
+          },
+          {
+            "name": "MISSING_ORDER_ID",
+            "passed": true
+          },
+          {
+            "name": "BROKER_REJECT",
+            "passed": true
+          },
+          {
+            "name": "PROCESS_FAILURE",
+            "passed": true
+          },
+          {
+            "name": "NON_JSON",
+            "passed": true
+          },
+          {
+            "name": "EMPTY",
+            "passed": true
+          },
+          {
+            "name": "ARRAY",
+            "passed": true
+          },
+          {
+            "name": "BAD_ORDER_ID",
+            "passed": true
+          },
+          {
+            "name": "NUMERIC_ORDER_ID",
+            "passed": true
+          },
+          {
+            "name": "MISSING_CODE",
+            "passed": true
+          },
+          {
+            "name": "NULL",
+            "passed": true
+          }
+        ],
+        "broker_orders_sent": 0,
+        "note": "Only offline order acknowledgment parser tests; not live order execution"
+      },
+      "stderr_tail": ""
+    },
+    "test-integrity-bidirectional": {
+      "exit_code": 0,
+      "data": {
+        "status": "PASS",
+        "cases": {
+          "matching_completed_intent": true,
+          "partial_status_mismatch_blocks": true,
+          "orphan_journal_blocks": true,
+          "unresolved_sell_blocks": true
+        },
+        "broker_orders_sent": 0,
+        "scope": "OFFLINE_FIXTURES_ONLY"
+      },
+      "stderr_tail": ""
+    },
+    "test-quote-pair": {
+      "exit_code": 0,
+      "data": {
+        "status": "PASS",
+        "cases": {
+          "fresh_but_timezone_unverified": {
+            "pass": true,
+            "reason": "BID_TIME_TIMEZONE_UNAUTHENTICATED"
+          },
+          "stale_date": {
+            "pass": true,
+            "reason": "STALE_OR_FUTURE_ORDERBOOK_DATE"
+          },
+          "crossed_book": {
+            "pass": true,
+            "reason": "INVALID_QUOTE_PAIR_CROSSED_ORDERBOOK"
+          },
+          "mismatched_date": {
+            "pass": true,
+            "reason": "INVALID_QUOTE_PAIR_QUOTE_DATE_MISMATCH"
+          },
+          "missing_ask": {
+            "pass": true,
+            "reason": "INVALID_QUOTE_PAIR_'sel_1bid'"
+          },
+          "missing_info_date_is_normal": {
+            "pass": true,
+            "reason": "BID_TIME_TIMEZONE_UNAUTHENTICATED"
+          },
+          "currency_mismatch": {
+            "pass": true,
+            "reason": "INVALID_QUOTE_PAIR_QUOTE_CURRENCY_MISMATCH"
+          },
+          "price_divergence": {
+            "pass": true,
+            "reason": "INVALID_QUOTE_PAIR_LAST_PRICE_ORDERBOOK_DIVERGENCE"
+          }
+        },
+        "broker_orders_sent": 0
+      },
+      "stderr_tail": ""
+    },
+    "test-quote-audit-integration": {
+      "exit_code": 0,
+      "data": {
+        "status": "PASS",
+        "reason": "STALE_OR_FUTURE_ORDERBOOK_DATE",
+        "broker_orders_sent": 0
+      },
+      "stderr_tail": ""
+    },
+    "test-loc-session": {
+      "exit_code": 0,
+      "data": {
+        "status": "PASS",
+        "cases": {
+          "sunday_closed": {
+            "pass": true,
+            "reason": "XNYS_NOT_TRADING_DAY"
+          },
+          "monday_regular": {
+            "pass": true,
+            "reason": "BROKER_LOC_CUTOFF_NOT_AUTHENTICATED"
+          },
+          "monday_after_close": {
+            "pass": true,
+            "reason": "OUTSIDE_XNYS_REGULAR_SESSION"
+          }
+        },
+        "broker_orders_sent": 0
+      },
+      "stderr_tail": ""
+    },
+    "test-loc-preflight": {
+      "exit_code": 0,
+      "data": {
+        "status": "PASS",
+        "cases": {
+          "closed_skips_quote": true,
+          "regular_broker_unverified_blocks": true,
+          "broker_shape_missing_info_date": true,
+          "stale_orderbook": true,
+          "crossed_orderbook": true,
+          "wrong_currency": true,
+          "wrong_symbol": true,
+          "never_authorizes_live_orders": true,
+          "cutoff_not_assumed_from_close": true
+        },
+        "broker_orders_sent": 0
+      },
+      "stderr_tail": ""
+    },
+    "test-broker-reconcile-readonly": {
+      "exit_code": 0,
+      "data": {
+        "status": "PASS",
+        "cases": {
+          "empty_broker_evidence_still_blocks_live": true,
+          "open_order_blocks": true,
+          "unmatched_fill_blocks": true,
+          "failed_fills_query_blocks": true,
+          "local_integrity_failure_blocks": true,
+          "invalid_date_blocks": true,
+          "exact_571758_no_fills_is_empty_day": true,
+          "other_571758_message_not_trusted": true,
+          "known_broker_fill_shape_verified": true,
+          "historical_seed_never_reposted": true
+        },
+        "scope": "OFFLINE_FIXTURES_ONLY",
+        "broker_orders_sent": 0
+      },
+      "stderr_tail": ""
+    },
+    "test-seed-fill-crosscheck": {
+      "exit_code": 0,
+      "data": {
+        "status": "PASS",
+        "cases": {
+          "seed_match": true,
+          "no_duplicate_post": true,
+          "unexpected_fill_blocks": true,
+          "broker_failure_blocks": true,
+          "incorrect_price_blocks": true,
+          "position_mismatch_blocks": true
+        },
+        "scope": "OFFLINE_FIXTURES_ONLY",
+        "broker_orders_sent": 0
+      },
+      "stderr_tail": ""
+    },
+    "test-order-ref-fill-audit": {
+      "exit_code": 0,
+      "data": {
+        "status": "PASS",
+        "cases": {
+          "seed_matches_without_repost": true,
+          "empty_day_only_not_full_history": true,
+          "unknown_fill_blocks": true,
+          "duplicate_fill_blocks": true,
+          "partial_fill_blocks": true,
+          "wrong_price_blocks": true,
+          "missing_fill_blocks": true,
+          "open_order_blocks": true,
+          "broker_failure_blocks": true,
+          "local_integrity_blocks": true
+        },
+        "scope": "OFFLINE_FIXTURES_ONLY",
+        "broker_orders_sent": 0
+      },
+      "stderr_tail": ""
+    },
+    "test-atomic-fill-posting": {
+      "exit_code": 0,
+      "data": {
+        "status": "PASS",
+        "cases": {
+          "verified_partial_buy_posted_once": true,
+          "execution_remains_blocked": true,
+          "overfill_rolls_back_atomically": true,
+          "sell_decrements_only_strategy_shares_once": true
+        },
+        "scope": "ISOLATED_TEMP_DATABASE_ONLY",
+        "real_ledger_writes": 0,
+        "broker_orders_sent": 0
+      },
+      "stderr_tail": ""
+    },
+    "test-fill-posting-preview": {
+      "exit_code": 0,
+      "data": {
+        "status": "PASS",
+        "cases": {
+          "matched_event_preview_no_write": true,
+          "no_actual_post": true,
+          "already_posted_not_repeated": true,
+          "mismatched_quantity_blocks": true,
+          "unverified_broker_blocks": true
+        },
+        "scope": "ISOLATED_TEMP_DATABASE_ONLY",
+        "broker_orders_sent": 0,
+        "real_ledger_writes": 0
+      },
+      "stderr_tail": ""
+    },
+    "test-strategy-history-audit": {
+      "exit_code": 0,
+      "data": {
+        "status": "PASS",
+        "cases": {
+          "consecutive_sessions_verified": true,
+          "missing_day_blocks": true,
+          "future_date_blocks": true,
+          "invalid_date_blocks": true,
+          "window_limit_blocks": true,
+          "no_account_history_claim": true
+        },
+        "scope": "OFFLINE_FIXTURES_ONLY",
+        "broker_orders_sent": 0,
+        "real_ledger_writes": 0
+      },
+      "stderr_tail": ""
+    },
+    "test-strategy-posting-gate": {
+      "exit_code": 0,
+      "data": {
+        "status": "PASS",
+        "cases": {
+          "history_and_empty_posting_match": true,
+          "history_gap_blocks": true,
+          "pending_preview_remains_readonly": true,
+          "truncated_preview_blocks": true,
+          "preview_failure_blocks": true,
+          "future_date_blocks": true
+        },
+        "scope": "OFFLINE_FIXTURES_ONLY",
+        "broker_orders_sent": 0,
+        "real_ledger_writes": 0
+      },
+      "stderr_tail": ""
+    },
+    "test-order-transport-dryrun": {
+      "exit_code": 0,
+      "data": {
+        "status": "PASS",
+        "cases": {
+          "both_sides_dryrun_verified": true,
+          "never_passes_confirm": true,
+          "ambiguous_response_blocks": true,
+          "no_owned_shares_blocks": true,
+          "live_orders_still_blocked": true
+        },
+        "scope": "OFFLINE_FIXTURES_ONLY",
+        "broker_orders_sent": 0,
+        "real_ledger_writes": 0
+      },
+      "stderr_tail": ""
+    },
+    "test-execution-preview": {
+      "exit_code": 0,
+      "data": {
+        "status": "PASS",
+        "tests": [
+          {
+            "name": "two_buys",
+            "passed": true
+          },
+          {
+            "name": "one_sell",
+            "passed": true
+          },
+          {
+            "name": "oversell",
+            "passed": true
+          },
+          {
+            "name": "duplicate_buy",
+            "passed": true
+          },
+          {
+            "name": "buy_sell_conflict",
+            "passed": true
+          },
+          {
+            "name": "missing_sell_qty",
+            "passed": true
+          },
+          {
+            "name": "no_owned_sell",
+            "passed": true
+          },
+          {
+            "name": "empty",
+            "passed": true
+          }
+        ],
+        "broker_orders_sent": 0,
+        "ledger_writes": 0
+      },
+      "stderr_tail": ""
+    },
+    "test-sell-journal-offline": {
+      "exit_code": 0,
+      "data": {
+        "status": "PASS",
+        "cases": {
+          "same_day_idempotent": true,
+          "conflict_blocked": true,
+          "rollover_before_fill_blocked": true,
+          "partial_and_duplicate_safe": true,
+          "order_mismatch_blocked": true,
+          "overfill_atomic_rollback": true,
+          "complete_fill": true,
+          "rollover_only_after_fill": true,
+          "ambiguous_ack_no_retry": true,
+          "no_live_orders_or_ledger_writes": true
+        },
+        "scope": "OFFLINE_IN_MEMORY_FIXTURES_ONLY",
+        "broker_orders_sent": 0,
+        "real_ledger_writes": 0,
+        "live_sell_and_cycle_rollover": "BLOCKED"
+      },
+      "stderr_tail": ""
+    }
+  },
+  "checks": {
+    "status": {
+      "exit_code": 0,
+      "data": {
+        "utc": "2026-11-08T08:30:42.327819+00:00",
+        "stage": "UNIFIED_CYCLE",
+        "ny_time": "2026-11-08T03:30:39.395459-05:00",
+        "symbol": "QQQM",
+        "profile": "quant_bin",
+        "control": "STOPPED",
+        "ledger_execution": "BLOCKED",
+        "cycle": "1",
+        "day": "0",
+        "shares": 1,
+        "avg_usd": "276.7300",
+        "indicative_price_usd": null,
+        "quote_status": "STALE_OR_FUTURE_ORDERBOOK_DATE",
+        "session": "XNYS_CLOSED",
+        "broker_open_orders": "NO_OPEN_ORDERS_REPORTED",
+        "broker_orderable": "NOT_CHECKED_MARKET_CLOSED",
+        "broker_fills": "NOT_CHECKED_MARKET_CLOSED",
+        "local_unresolved_intents": 0,
+        "local_fills_today": 0,
+        "proposals_not_orders": [],
+        "order_enabled": false,
+        "broker_orders_sent": 0,
+        "blockers": [
+          "LIVE_TRANSMISSION_NOT_RELEASED",
+          "ONGOING_BROKER_FILLS_NOT_RECONCILED",
+          "BROKER_100_PERCENT_ORDERABLE_NOT_VERIFIED",
+          "AUTHENTICATED_QUOTE_FRESHNESS_NOT_VERIFIED",
+          "LOC_CUTOFF_NOT_VERIFIED",
+          "ACCOUNT_STOPPED",
+          "XNYS_CLOSED",
+          "DAY1_NOT_STARTED"
+        ]
+      },
+      "stderr_tail": ""
+    },
+    "integrity-check": {
+      "exit_code": 0,
+      "data": {
+        "status": "CONSISTENT_READ_ONLY",
+        "ledger_buy_intents": 0,
+        "journal_buy_intents": 0,
+        "ledger_sell_intents": 0,
+        "issues": [],
+        "scope": "LOCAL_DATABASES_ONLY_NOT_BROKER_FILLS",
+        "broker_orders_sent": 0
+      },
+      "stderr_tail": ""
+    },
+    "readiness": {
+      "exit_code": 0,
+      "data": {
+        "symbol": "QQQM",
+        "profile": "quant_bin",
+        "broker_orders_sent": 0,
+        "control": "STOPPED",
+        "execution": "BLOCKED",
+        "shares": 1,
+        "avg_usd": "276.7300",
+        "pending_ledger_intents": 0,
+        "pending_reconciliation": "NO",
+        "pending_rollover": "NO",
+        "transport_intents": [],
+        "status": "REVIEW_ONLY",
+        "blockers": [
+          "LIVE_QUOTE_FRESHNESS_NOT_VERIFIED",
+          "LOC_CUTOFF_NOT_VERIFIED",
+          "SELL_AND_ROLLOVER_EXECUTION_NOT_IMPLEMENTED",
+          "BROKER_FILLS_INDEPENDENT_VERIFICATION_INCOMPLETE",
+          "LIVE_ORDER_AUTHORIZATION_DISABLED"
+        ]
+      },
+      "stderr_tail": ""
+    },
+    "execution-preview": {
+      "exit_code": 0,
+      "data": {
+        "status": "REVIEW_ONLY",
+        "strategy_plan": {
+          "status": "REVIEW_ONLY",
+          "symbol": "QQQM",
+          "ny_date": "2026-11-08",
+          "cycle": 1,
+          "cycle_day": 0,
+          "shares": 1,
+          "avg_usd": "276.7300",
+          "indicative_quote": null,
+          "quote_status": "MARKET_CLOSED",
+          "proposals_not_orders": [],
+          "broker_orders_sent": 0,
+          "blockers": [
+            "XNYS_CLOSED",
+            "LIVE_EXECUTION_NOT_APPROVED",
+            "DAY1_NOT_VERIFIED_IN_LEDGER",
+            "NO_VERIFIED_QUOTE"
+          ]
+        },
+        "candidate_validation": {
+          "status": "STRUCTURE_VALID_REVIEW_ONLY",
+          "orders": [],
+          "buy_count": 0,
+          "sell_count": 0,
+          "broker_orders_sent": 0,
+          "live_order_authorized": false
+        },
+        "blockers": [
+          "BROKER_OWNED_POSITION_NOT_INDEPENDENTLY_VERIFIED",
+          "DAY1_NOT_VERIFIED_IN_LEDGER",
+          "FULL_PARTIAL_CANCEL_UNKNOWN_RECONCILIATION_NOT_PROVEN",
+          "LIVE_EXECUTION_NOT_APPROVED",
+          "LIVE_ORDER_AUTHORIZATION_DISABLED",
+          "NO_VERIFIED_QUOTE",
+          "QUOTE_TIMESTAMP_AND_LOC_CUTOFF_NOT_VERIFIED",
+          "XNYS_CLOSED"
+        ],
+        "broker_orders_sent": 0,
+        "live_order_authorized": false
+      },
+      "stderr_tail": ""
+    }
+  },
+  "test_errors": [],
+  "check_errors": [],
+  "status": "REVIEW_ONLY_NOT_LIVE_APPROVED"
+}

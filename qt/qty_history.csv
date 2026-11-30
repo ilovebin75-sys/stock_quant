@@ -1,0 +1,81 @@
+﻿날짜(NY),전략,종목,구분,변동수량,변동후수량,가격,상태,비고
+20261111,amzu,AMZU,시작 보유(설정),,1,0,,initial_position + transfer_in
+20261111,ant,ANT,시작 보유(설정),,11,97.13,,initial_position + transfer_in
+20261111,ggll,GGLL,시작 보유(설정),,1,0,,initial_position + transfer_in
+20261111,metu,METU,시작 보유(설정),,1,0,,initial_position + transfer_in
+20261111,msfu,MSFU,시작 보유(설정),,1,0,,initial_position + transfer_in
+20261111,nvda,NVDA,시작 보유(설정),,13,207.30,,initial_position + transfer_in
+20261111,nvdl,NVDL,시작 보유(설정),,1,0,,initial_position + transfer_in
+20261111,pltu,PLTU,시작 보유(설정),,1,0,,initial_position + transfer_in
+20261111,qid_pro,QID,시작 보유(설정),,0,0,,initial_position + transfer_in
+20261111,qld,QLD,시작 보유(설정),,1,0,,initial_position + transfer_in
+20261111,qld_pro,QLD,시작 보유(설정),,1,0,,initial_position + transfer_in
+20261111,qqqm,QQQM,시작 보유(설정),,3,276.73,,initial_position + transfer_in
+20261111,schd,SCHD,시작 보유(설정),,15,36.3550,,initial_position + transfer_in
+20261111,sds_pro,SDS,시작 보유(설정),,0,0,,initial_position + transfer_in
+20261111,soxl_pro,SOXL,시작 보유(설정),,0,0,,initial_position + transfer_in
+20261111,soxs_pro,SOXS,시작 보유(설정),,0,0,,initial_position + transfer_in
+20261111,spch,SPCH,시작 보유(설정),,1,0,,initial_position + transfer_in
+20261111,spcx_qld,SPCX,시작 보유(설정),,140,147.44,,initial_position + transfer_in
+20261111,spxs_pro,SPXS,시작 보유(설정),,0,0,,initial_position + transfer_in
+20261111,sqqq_pro,SQQQ,시작 보유(설정),,0,0,,initial_position + transfer_in
+20261111,ssg_pro,SSG,시작 보유(설정),,0,0,,initial_position + transfer_in
+20261111,sso,SSO,시작 보유(설정),,1,0,,initial_position + transfer_in
+20261111,sso_pro,SSO,시작 보유(설정),,1,0,,initial_position + transfer_in
+20261111,tqqq,TQQQ,시작 보유(설정),,1,0,,initial_position + transfer_in
+20261111,tqqq_pro,TQQQ,시작 보유(설정),,2,0,,initial_position + transfer_in
+20261111,tsll,TSLL,시작 보유(설정),,1,0,,initial_position + transfer_in
+20261111,usd_pro,USD,시작 보유(설정),,1,0,,initial_position + transfer_in
+20261112,qqqm,QQQM,자동 매수,1,4,283.3900,FILLED,A LOC 주문 1주 중 1주 체결
+20261113,qqqm,QQQM,자동 매수,1,5,279.0600,FILLED,B LIMIT 주문 1주 중 1주 체결
+20261113,qqqm,QQQM,자동 매수,1,6,279.9700,FILLED,A LOC 주문 1주 중 1주 체결
+20261116,qqqm,QQQM,자동 매수,1,7,276.1000,FILLED,B LIMIT 주문 1주 중 1주 체결
+20261116,qqqm,QQQM,자동 매수,1,8,272.4900,FILLED,A LOC 주문 1주 중 1주 체결
+20261117,qqqm,QQQM,장부 재설정(수동 매매 반영),0,8,282.9540,,transfer_in:20261117_other_broker
+20261117,qqqm,QQQM,자동 매수,1,9,272.5500,FILLED,B LIMIT 주문 1주 중 1주 체결
+20261117,qqqm,QQQM,자동 매수,1,10,270.4200,FILLED,A LOC 주문 1주 중 1주 체결
+20261117,schd,SCHD,장부 재설정(수동 매매 반영),0,15,34.1289,,transfer_in:20261117_other_broker
+20261118,qld,QLD,장부 재설정(수동 매매 반영),0,1,75.3700,,transfer_in:20261118_manual1
+20261118,qqqm,QQQM,자동 매수,1,11,269.6300,FILLED,B LIMIT 주문 1주 중 1주 체결
+20261118,qqqm,QQQM,자동 매수,1,12,271.5800,FILLED,A LOC 주문 1주 중 1주 체결
+20261118,tqqq,TQQQ,장부 재설정(수동 매매 반영),0,1,53.6800,,transfer_in:20261118_manual1
+20261119,amzu,AMZU,장부 재설정(수동 매매 반영),0,1,38.8000,,transfer_in:20261119_amzu_manual1
+20261119,ggll,GGLL,장부 재설정(수동 매매 반영),0,1,65.4200,,transfer_in:20261119_ggll_manual1
+20261119,metu,METU,장부 재설정(수동 매매 반영),0,1,21.5400,,transfer_in:20261119_metu_manual1
+20261119,msfu,MSFU,장부 재설정(수동 매매 반영),0,1,38.1400,,transfer_in:20261119_msfu_manual1
+20261119,nvdl,NVDL,장부 재설정(수동 매매 반영),0,1,15.3800,,transfer_in:20261119_nvdl_manual1
+20261119,pltu,PLTU,장부 재설정(수동 매매 반영),0,1,39.0400,,transfer_in:20261119_pltu_manual1
+20261119,qqqm,QQQM,자동 매수,1,13,276.9400,FILLED,B LIMIT 주문 1주 중 1주 체결
+20261119,qqqm,QQQM,자동 매수,1,14,265.6400,FILLED,A LOC 주문 1주 중 1주 체결
+20261119,spch,SPCH,장부 재설정(수동 매매 반영),0,1,8.4500,,transfer_in:20261119_spch_manual1
+20261119,sso,SSO,장부 재설정(수동 매매 반영),0,1,64.2300,,transfer_in:20261119_sso_manual1
+20261119,tqqq,TQQQ,장부 재설정(수동 매매 반영),1,2,51.2750,,manual_buy:20261119_app1@48.87 (기존 1주@53.68 + 앱 매수 1주@48.87)
+20261119,tsll,TSLL,장부 재설정(수동 매매 반영),0,1,10.1100,,transfer_in:20261119_manual1
+20261120,qld_pro,QLD,장부 재설정(수동 매매 반영),0,1,75.3700,,transfer_in:qld_pro_initial_20261121
+20261120,qld_pro,QLD,자동 매도,-1,0,63.4200,FILLED,X LIMIT 주문 1주 중 1주 체결
+20261120,qqqm,QQQM,자동 매수,1,15,262.9600,FILLED,B LIMIT 주문 1주 중 1주 체결
+20261120,qqqm,QQQM,자동 매수,1,16,251.2300,FILLED,A LOC 주문 1주 중 1주 체결
+20261120,sso_pro,SSO,장부 재설정(수동 매매 반영),0,1,64.2300,,transfer_in:sso_pro_initial_20261121
+20261120,sso_pro,SSO,자동 매도,-1,0,55.9850,FILLED,X LIMIT 주문 1주 중 1주 체결
+20261120,tqqq_pro,TQQQ,장부 재설정(수동 매매 반영),0,2,51.2750,,transfer_in:tqqq_pro_initial_20261120
+20261120,tqqq_pro,TQQQ,자동 매도,-2,0,41.0000,FILLED,X LIMIT 주문 2주 중 2주 체결
+20261120,usd_pro,USD,장부 재설정(수동 매매 반영),0,1,49.9200,,transfer_in:usd_pro_initial_20261121
+20261120,usd_pro,USD,자동 매도,-1,0,35.1700,FILLED,X LIMIT 주문 1주 중 1주 체결
+20261123,qld_pro,QLD,장부 재설정(수동 매매 반영),6,6,67.1566,,manual_buy_detected_bought=6_ledger_was=0|mb=6|ms=0
+20261123,qld_pro,QLD,자동 매수,2,8,71.9100,FILLED,A LOC 주문 2주 중 2주 체결
+20261123,qqqm,QQQM,자동 매수,1,17,265.4700,FILLED,B LIMIT 주문 1주 중 1주 체결
+20261123,qqqm,QQQM,자동 매수,1,18,267.9700,FILLED,A LOC 주문 1주 중 1주 체결
+20261123,schd,SCHD,장부 재설정(수동 매매 반영),8,23,34.1779,,manual_buy_detected_bought=8_ledger_was=15|mb=8|ms=0
+20261123,soxl_pro,SOXL,장부 재설정(수동 매매 반영),4,4,35.4200,,manual_buy_detected_bought=4_ledger_was=0|mb=4|ms=0
+20261123,soxl_pro,SOXL,자동 매도,-4,0,43.4100,FILLED,S LIMIT 주문 4주 중 4주 체결
+20261123,tqqq_pro,TQQQ,장부 재설정(수동 매매 반영),128,128,47.8684,,manual_buy_detected_bought=128_ledger_was=0|mb=128|ms=0
+20261123,tqqq_pro,TQQQ,자동 매수,3,131,49.1000,FILLED,A LOC 주문 3주 중 3주 체결
+20261123,usd_pro,USD,자동 매수,3,3,47.7700,FILLED,A LOC 주문 3주 중 3주 체결
+20261124,qld_pro,QLD,자동 매수,2,10,69.0700,FILLED,A LOC 주문 2주 중 2주 체결
+20261124,qqqm,QQQM,자동 매수,1,19,264.1700,FILLED,B LIMIT 주문 1주 중 1주 체결
+20261124,qqqm,QQQM,자동 매수,1,20,262.7800,FILLED,A LOC 주문 1주 중 1주 체결
+20261124,soxl_pro,SOXL,자동 매수,5,5,32.6000,FILLED,A LOC 주문 5주 중 5주 체결
+20261124,tqqq_pro,TQQQ,자동 매수,3,134,46.1900,FILLED,A LOC 주문 3주 중 3주 체결
+20261124,usd_pro,USD,자동 매수,4,7,41.1500,FILLED,A LOC 주문 4주 중 4주 체결
+20261125,qqqm,QQQM,자동 매수,1,21,250.4800,FILLED,B LIMIT 주문 1주 중 1주 체결
+20261127,qld_pro,QLD,장부 재설정(수동 매매 반영),81,91,71.6498,,manual_buy_detected_bought=81_ledger_was=10|mb=81|ms=0

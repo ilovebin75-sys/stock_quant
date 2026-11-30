@@ -1,0 +1,92 @@
+#!/usr/bin/env python3
+"""공통 실행기. 사용 (~/stock_quant 에서):
+  python -m qt.run --strategy qqqm --inspect          잔고 행 필드 확인
+  python -m qt.run --strategy qqqm                    DRY-RUN (기본, 전송 없음)
+  python -m qt.run --strategy all --live              실주문 (ARM 토큰 + 킬스위치 없음 필요)
+"""
+import argparse
+import json
+import sys
+from datetime import datetime
+from pathlib import Path
+
+from .core.broker import KiwoomIO, XnysSession
+from .core.common import Blocked, NY
+from .core.engine import run_strategy
+from .core.safety import kill_switch_on, read_arm, validate_config
+from .core.transport import CliTransport
+from .strategies import load_strategy
+
+
+def apply_at(now, at_str):
+    """--at HH:MM : 오늘(뉴욕) 그 시각인 것처럼 계획만 미리 본다. dry-run 전용."""
+    import re
+    m = re.fullmatch(r"(\d{1,2}):(\d{2})", (at_str or "").strip())
+    if not m or int(m.group(1)) > 23 or int(m.group(2)) > 59:
+        raise Blocked("AT_FORMAT_INVALID_USE_HH:MM")
+    return now.astimezone(NY).replace(hour=int(m.group(1)), minute=int(m.group(2)), second=0, microsecond=0)
+
+
+def main(argv=None):
+    p = argparse.ArgumentParser(description="QT 공통 실행기 (기본 DRY-RUN)")
+    p.add_argument("--config", default=str(Path.home() / "stock_quant/qt_config.json"))
+    p.add_argument("--strategy", default="all", help="전략 id 또는 all")
+    g = p.add_mutually_exclusive_group()
+    g.add_argument("--live", action="store_true")
+    g.add_argument("--inspect", action="store_true")
+    g.add_argument("--trend", action="store_true", help="일봉 기반 직전종가/EMA20/EMA60 계산 결과만 출력 (읽기 전용)")
+    p.add_argument("--at", default=None, help="뉴욕 오늘 HH:MM 시각인 것처럼 계획만 미리 보기 (dry-run 전용, --live 와 함께 쓸 수 없음)")
+    a = p.parse_args(argv)
+    cfg = json.loads(Path(a.config).expanduser().read_text())
+    gl = cfg.get("global", {})
+    reports, bad = [], False
+    try:
+        validate_config(cfg)
+        if a.at and a.live:
+            raise Blocked("AT_OPTION_IS_DRY_RUN_ONLY")
+        now = apply_at(datetime.now(NY), a.at) if a.at else datetime.now(NY)
+        if a.live and kill_switch_on(gl):
+            raise Blocked("KILL_SWITCH_STOP_FILE_PRESENT")
+        ids = [k for k, v in cfg["strategies"].items() if v.get("enabled")] if a.strategy == "all" else [a.strategy]
+        try:                                                             # [2026-11-29] NQ60: 시가총액 순위대로 실행
+            from .k2.strategies.nq60 import order_ids
+            ids = order_ids(ids, cfg, now)
+        except Exception:
+            pass
+        io = KiwoomIO(gl.get("profile", "quant_bin"))
+        sessions = XnysSession()
+        transport = CliTransport(io.exe, io.profile, gl.get("order_cli_verified") is True,
+                                 sell_verified=gl.get("sell_cli_verified") is True,
+                                 cancel_verified=gl.get("cancel_cli_verified") is True)
+        for sid in ids:
+            sc = cfg["strategies"][sid]
+            st = load_strategy(sid, sc)
+            if a.trend:
+                t = io.trend(st)
+                reports.append({"strategy": sid, "trend": None if t is None else {k: str(v) for k, v in t.items()},
+                                "note": "None = 데이터 부족/오래됨(매도 보류)" if t is None else "오늘 진행 봉 제외, 완결 일봉 기준"})
+                continue
+            if a.inspect:
+                row = io.balance_row(st.symbol, allow_none=True)
+                reports.append({"strategy": sid, "balance_row": None if row is None else {
+                    k: v for k, v in row.items() if not any(x in k.lower() for x in ("acnt", "account", "token", "secret"))}})
+                continue
+            try:
+                r = run_strategy(st, sc, gl, gl.get("journal_path", "~/stock_quant/qt/state/journal.sqlite3"),
+                                 sessions, io, now, live=a.live and sc.get("dry_run") is not True, transport=transport,
+                                 arm_token=read_arm(gl))
+            except Blocked as exc:                                      # 한 전략의 차단이 다른 전략을 막지 않는다
+                r = {"strategy": sid, "status": "BLOCKED", "reason": str(exc), "broker_orders_sent": 0}
+            except Exception as exc:                                    # 예상 밖 오류도 그 전략만 멈추고 사유를 남긴다
+                r = {"strategy": sid, "status": "BLOCKED", "reason": f"UNEXPECTED_{type(exc).__name__}: {exc}",
+                     "broker_orders_sent": 0}
+            reports.append(r)
+            bad = bad or r.get("status") not in ("OK", "NO_ACTION")
+    except Blocked as exc:
+        reports.append({"status": "BLOCKED", "reason": str(exc), "broker_orders_sent": 0}); bad = True
+    print(json.dumps(reports, ensure_ascii=False, indent=2, default=str))
+    sys.exit(2 if bad else 0)
+
+
+if __name__ == "__main__":
+    main()
