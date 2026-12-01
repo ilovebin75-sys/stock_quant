@@ -36,6 +36,7 @@ class Snapshot:
     pl_usd: Decimal | None = None               # 평가손익(USD)
     pl_rt: Decimal | None = None                # 수익률(%)
     fx_krw_per_usd: Decimal | None = None       # 환율
+    open_order_nos: tuple | None = None         # [2026-12-02] 키움 미체결 주문번호들 (None = 확인 못 함)
 
 
 @dataclass

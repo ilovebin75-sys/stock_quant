@@ -122,6 +122,18 @@ class NQ60Test(unittest.TestCase):
         p = self.st.plan_orders(mk(self.st, c, h=11, m=0, day=(2026, 12, 2), ask="102.1", shares=4, rows=rs))   # 2차 101 + 0.5x2 = 102 이상
         self.assertEqual([x.slot for x in p], ["U3"])                                                  # 멈추지 않고 다음 차수 진행
 
+    def test_stop_file(self):
+        """[2026-12-01] ~/stock_quant/STOP_nq60 이 있으면 NQ60 만 멈춘다 (보유 중이어도 주문 없음)."""
+        with tempfile.TemporaryDirectory() as tmp:
+            sc = sc_for(); sc["params"]["stop_file"] = str(Path(tmp, "STOP_nq60"))
+            st = load_strategy("nq60_aapl", sc)
+            now = datetime(2026, 12, 1, 11, 0, tzinfo=NY); s = {"close": now.replace(hour=16, minute=0)}
+            c = closes_series(100, 100, 0.0); e = row("E", "BUY", 3, "100", "20261130")
+            self.assertEqual([x.slot for x in st.plan_orders(mk(st, c, h=11, m=0, ask="94", bid="94", shares=3, rows=[e]))], ["L1"])
+            Path(tmp, "STOP_nq60").write_text("")
+            self.assertEqual(st.idle_reason(now, s, 3, [e]), "NQ60_STOP_FILE")
+            self.assertEqual(st.plan_orders(mk(st, c, h=11, m=0, ask="94", bid="94", shares=3, rows=[e])), [])
+
     def test_idle_reason(self):
         with tempfile.TemporaryDirectory() as tmp:
             st = load_strategy("nq60_aapl", sc_for(tmp=tmp))

@@ -84,7 +84,12 @@ class Strategy(BaseStrategy):
         return dec(self._p(key, default), key.upper())
 
     # ---- 엔진 훅: 보유·열린 주문·오늘 후보가 아니면 브로커 조회 없이 건너뛴다 ----
+    def stop_file(self):
+        return Path(str(self._p("stop_file", "~/stock_quant/STOP_nq60"))).expanduser()
+
     def idle_reason(self, ny, session, shares, rows):
+        if self.stop_file().exists():                     # [2026-12-01] NQ60 만 긴급정지: 신규·추가·손절·청산 주문 모두 없음 (다른 k2 전략은 그대로)
+            return "NQ60_STOP_FILE"
         if shares > 0 or any(it["state"] in OPEN for it in rows):
             return None
         day = ny.strftime("%Y%m%d")
@@ -229,6 +234,8 @@ class Strategy(BaseStrategy):
 
     # ---- 주문 계획 ----
     def plan_orders(self, ctx):
+        if self.stop_file().exists():                     # 실행 도중 정지 파일이 생긴 경우도 주문 없음
+            return []
         today = ctx.now_ny.strftime("%Y%m%d")
         if "X" in ctx.existing_slots_today:
             return []

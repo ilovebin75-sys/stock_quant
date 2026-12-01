@@ -778,3 +778,58 @@ class K2ManualSellTest(unittest.TestCase):
                 self.assertFalse(win(mk(outside)), (sid, close_h, outside))
             close = datetime(2026, 11, 27, 13, 0, tzinfo=NY)
             self.assertFalse(win(SimpleNamespace(now_ny=datetime(2026, 11, 27, 12, 50, tzinfo=NY), session_close=close)), sid)
+
+
+class ManualCancelTest(unittest.TestCase):
+    """[2026-12-02] 앱에서 직접 취소한 주문: 키움 미체결 목록에 없고 낸 지 3분이 지났으면 장부도 취소로 정리 (멈추지 않음)."""
+    def test_cancelled_in_app(self):
+        import tempfile
+        from datetime import datetime, timedelta, timezone
+        from decimal import Decimal
+        from types import SimpleNamespace
+        from qt.core import journal
+        from qt.core.engine import manual_cancel_reconcile
+        from qt.core.types import OrderPlan
+        with tempfile.TemporaryDirectory() as tmp:
+            db = tmp + "/j.sqlite3"
+            journal.initialize(db)
+            keys = {}
+            for slot, side, no in (("S", "SELL", "000030812"), ("B", "BUY", "000035089"), ("A", "BUY", "000063551")):
+                k = journal.reserve(db, strategy_id="qld", symbol="QLD", trading_day="20261201",
+                                    plan=OrderPlan(slot, side, 5, "LIMIT", Decimal("70"), ""))
+                journal.claim_send(db, k)
+                sent = (datetime.now(timezone.utc) - timedelta(minutes=1 if slot == "A" else 30)).isoformat()
+                journal.set_meta(db, k, sent_utc=sent)
+                journal.set_state(db, k, "ACKED", broker_order_no=no, expect=("UNKNOWN",))
+                keys[slot] = k
+            rows = journal.intents(db, "qld")
+            snap = SimpleNamespace(open_order_nos=("000030812",), open_orders=1)       # 키움에는 S 만 남음 (B 는 앱에서 취소)
+            n = manual_cancel_reconcile(db, rows, [], snap, datetime.now(timezone.utc))
+            st = {it["slot"]: it["state"] for it in journal.intents(db, "qld")}
+            self.assertEqual(n, 1)
+            self.assertEqual(st, {"S": "ACKED", "B": "CANCELLED", "A": "ACKED"})        # A 는 방금 낸 주문이라 그대로
+            self.assertEqual(manual_cancel_reconcile(db, journal.intents(db, "qld"), [], SimpleNamespace(open_order_nos=None, open_orders=0),
+                                                     datetime.now(timezone.utc)), 0)    # 주문번호를 못 읽으면 아무것도 안 함
+
+
+class ReconcileCancelQtyTest(unittest.TestCase):
+    """[2026-12-02] 키움 주문내역의 cncl_qty(취소수량)로 앱 취소를 바로 반영 (실제 12/1 QLD B 주문내역 형식)."""
+    def test_cncl_qty_marks_cancelled(self):
+        import tempfile
+        from datetime import datetime, timezone
+        from decimal import Decimal
+        from types import SimpleNamespace
+        from qt.core import journal
+        from qt.core.common import NY
+        from qt.core.engine import reconcile
+        from qt.core.types import OrderPlan
+        with tempfile.TemporaryDirectory() as tmp:
+            db = tmp + "/j.sqlite3"; journal.initialize(db)
+            k = journal.reserve(db, strategy_id="qld", symbol="QLD", trading_day="20261201", plan=OrderPlan("B", "BUY", 5, "LIMIT", Decimal("70.38"), ""))
+            journal.claim_send(db, k); journal.set_state(db, k, "ACKED", broker_order_no="000039105", expect=("UNKNOWN",))
+            rows = [{"ord_dt": "20261201", "ord_no": "000039105", "stk_cd": "QLD", "slby_tp_nm": "매수", "ord_qty": "000000000005",
+                     "cntr_qty": "000000000000", "ord_remnq": "000000000000", "ord_uv": "70.3800", "cntr_uv": "0.0000", "cncl_qty": "000000000005"}]
+            io = SimpleNamespace(orders=lambda st: rows, snapshot=lambda st, sc: SimpleNamespace(open_orders=1))
+            st = SimpleNamespace(strategy_id="qld", symbol="QLD")
+            reconcile(db, io, st, {}, datetime(2026, 12, 1, 15, 0, tzinfo=NY))
+            self.assertEqual(journal.intents(db, "qld")[0]["state"], "CANCELLED")

@@ -139,7 +139,10 @@ class KiwoomIO:
                     raise Blocked("BALANCE_ROW_INCONSISTENT_EVLT_AMT")
         op = self._cli("accounts", "open-orders", "--exchange", strategy.exchange, "--code", strategy.symbol,
                        "--pages", "0", allow_empty_open_orders=True)
-        n_open = len([x for x in op.get("result_list", []) if str(x.get("stk_cd", "")).strip().upper() == strategy.symbol])
+        mine_open = [x for x in op.get("result_list", []) if str(x.get("stk_cd", "")).strip().upper() == strategy.symbol]
+        n_open = len(mine_open)
+        nos = tuple(str(x.get("ord_no", "")).strip() for x in mine_open)
+        extra_nos = nos if all(re.fullmatch(r"\d{6,20}", n) for n in nos) else None   # 주문번호를 다 읽었을 때만 사용
         usd = [x for x in self._cli("accounts", "cash").get("result_list", [])
                if isinstance(x, dict) and x.get("crnc_code") == "USD"]
         if len(usd) != 1:
@@ -155,7 +158,7 @@ class KiwoomIO:
             "pl_usd": _num(row.get("pl_amt")), "pl_rt": _num(row.get("pl_rt")), "fx_krw_per_usd": _num(row.get("exch_rate"))}
         return Snapshot(qty, poss, avg, n_open, dec(usd[0].get("fc_ord_alowa"), "ORDERABLE"),
                         dec(strip(q.get("sel_1bid")), "ASK"), dec(strip(q.get("buy_1bid")), "BID"),
-                        str(q.get("dt")), str(detail.get("d0_setl_dt")), last, **extra)
+                        str(q.get("dt")), str(detail.get("d0_setl_dt")), last, open_order_nos=extra_nos, **extra)
 
     def vix(self, strategy, cache_path=None, fresh_date=None):
         """VIX 일봉 종가 목록 (공개 CSV, 읽기 전용). 실패하면 캐시, 캐시도 없으면 Blocked."""

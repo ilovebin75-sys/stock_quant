@@ -138,8 +138,11 @@ def reconcile(db, io, strategy, sc, ny):
             raise Blocked("RECONCILE_QTY_MISMATCH")
         if filled:
             journal.set_meta(db, it["intent_key"], fill_price=str(dec(row.get("cntr_uv"), "CNTR_UV")))
+        cncl = int(Decimal(str(row.get("cncl_qty", "0") or "0")))
         if filled == ord_qty:
             new = "FILLED"
+        elif cncl > 0 and remain == 0 and filled + cncl == ord_qty:
+            new = "CANCELLED"              # [2026-12-02] 키움 주문내역에 취소수량이 찍힘 (앱에서 직접 취소 등): 잔량 0 이면 바로 취소로
         elif _session_over(ny, it["trading_day"]) and io.snapshot(strategy, sc).open_orders == 0:
             new = "CANCELLED"              # 장 종료 후 브로커 미체결 0건: 잔량 소멸 (부분체결분은 filled_qty 로 유지)
         elif filled > 0 and remain > 0:
@@ -149,6 +152,37 @@ def reconcile(db, io, strategy, sc, ny):
         if new != it["state"] or filled != it["filled_qty"]:
             journal.set_state(db, it["intent_key"], new, filled_qty=filled)
     return rows
+
+
+def manual_cancel_reconcile(db, rows, hist, snap, now, min_age_sec=180):
+    """[2026-12-02] 앱에서 직접 취소한 주문: 장부에는 접수(ACKED/PARTIAL)인데 키움 미체결 목록에 그 주문번호가 없고,
+    낸 지 min_age_sec 이 지났으면 취소로 정리한다 (체결분은 주문내역의 체결수량으로 남긴다). 정리한 건수를 돌려준다.
+    키움 미체결 주문번호를 다 읽지 못했으면(None) 아무것도 하지 않는다."""
+    nos = getattr(snap, "open_order_nos", None)
+    if nos is None:
+        return 0
+    by_key = {(str(r.get("ord_dt", "")).strip(), str(r.get("ord_no", "")).strip()): r for r in hist or []}
+    n = 0
+    for it in rows:
+        if it["state"] not in ("ACKED", "PARTIAL") or not it["broker_order_no"] or it["broker_order_no"] in nos:
+            continue
+        sent = it.get("sent_utc") if hasattr(it, "get") else it["sent_utc"]
+        try:
+            age = (now - datetime.fromisoformat(sent)).total_seconds() if sent else 0
+        except ValueError:
+            age = 0
+        if age < min_age_sec:
+            continue                                                # 방금 낸 주문은 미체결 목록에 늦게 잡힐 수 있음
+        row = by_key.get((it["trading_day"], it["broker_order_no"]))
+        filled = it["filled_qty"] if row is None else int(Decimal(str(row.get("cntr_qty", "0"))))
+        if filled > it["qty"]:
+            continue
+        if row is not None and filled:
+            journal.set_meta(db, it["intent_key"], fill_price=str(dec(row.get("cntr_uv"), "CNTR_UV")))
+        journal.set_state(db, it["intent_key"], "FILLED" if filled == it["qty"] else "CANCELLED", filled_qty=filled,
+                          expect=("ACKED", "PARTIAL"))
+        n += 1
+    return n
 
 
 def manual_bought_qty(db, strategy, hist, rebase):
@@ -452,6 +486,13 @@ def run_strategy(strategy, sc, g, db, sessions, io, now, *, live=False, transpor
         elif sc.get("auto_rebase_manual_buy") is True and sc.get("auto_rebase_manual_sell") is True:
             ledger, rebase_note = avg_rebase(db, strategy, rows, hist, ledger, rebase, today, snap,
                                              allow_open=sc.get("auto_rebase_allow_open_orders") is True)
+        if sc.get("auto_rebase_manual_sell") is True:                    # [2026-12-02] 앱에서 취소한 주문은 장부도 취소로
+            mine_open_n = sum(1 for it in rows if it["state"] in ("ACKED", "PARTIAL"))
+            if snap.open_orders < mine_open_n:
+                k = manual_cancel_reconcile(db, rows, hist, snap, now)
+                if k:
+                    rows = journal.intents(db, strategy.strategy_id)
+                    rebase_note = ((rebase_note + " / ") if rebase_note else "") + f"앱에서 취소된 주문 {k}건을 장부에서도 취소로 정리"
         check_snapshot(strategy, snap, ledger, rows, today, manual_open_ok=sc.get("allow_manual_open_orders") is True)
     except Blocked as exc:
         report.update(status="BLOCKED", reason=str(exc)); return report
