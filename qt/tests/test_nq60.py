@@ -50,7 +50,8 @@ class NQ60Test(unittest.TestCase):
         nq = {k: v for k, v in cfg.items() if v.get("group") == "nq60"}
         self.assertGreaterEqual(len(nq), 57)                 # 새 종목은 후보 찾기가 자동 추가
         for k, v in nq.items():
-            self.assertTrue(v["dry_run"] and v["enabled"] and v["module"] == "k2.nq60", k)
+            self.assertTrue(v["dry_run"] is False and v["enabled"] and v["module"] == "k2.nq60", k)   # 2026-12-01 실매매
+            self.assertTrue(v["auto_rebase_manual_sell"] and v["auto_rebase_manual_buy"] and v["auto_rebase_allow_open_orders"], k)
             self.assertEqual(v["params"]["stop_k"], "3"); self.assertEqual(v["params"]["add_k"], "0.5")
             self.assertEqual(v["params"]["unit_krw"], "500000")
 
@@ -104,10 +105,22 @@ class NQ60Test(unittest.TestCase):
               row("U3", "BUY", 3, "102", "20261201", t="2026-12-01T15:10:00"), row("U4", "BUY", 3, "103", "20261201", t="2026-12-01T15:20:00")]
         self.assertEqual(self.st.plan_orders(mk(self.st, c, h=11, m=0, day=(2026, 12, 2), ask="110", shares=12, rows=rs)), [])
 
-    def test_unit_ledger_mismatch_blocks(self):
-        c = closes_series(100, 100, 0.0)
-        with self.assertRaises(Blocked):
-            self.st.plan_orders(mk(self.st, c, h=11, m=0, ask="101", shares=5, rows=[row("E", "BUY", 3, "100", "20261130")]))
+    def test_manual_trades_follow_broker(self):
+        """[2026-12-01] 앱 직접 매매: 멈추지 않고 차수 장부를 키움 수량에 맞춘다."""
+        c = closes_series(100, 100, 0.0)               # N = 2
+        rs = [row("E", "BUY", 3, "100", "20261130"), row("U2", "BUY", 3, "101", "20261201", t="2026-12-01T15:00:00")]
+        st = self.st.units(mk(self.st, c, h=11, m=0, day=(2026, 12, 2), ask="101", shares=4, rows=rs), c)   # 앱에서 2주 매도
+        self.assertEqual({k: u["qty"] for k, u in st["units"].items()}, {1: 3, 2: 1})                  # 높은 차수(2차)부터 뺌
+        st = self.st.units(mk(self.st, c, h=11, m=0, day=(2026, 12, 2), ask="101", shares=8, rows=rs), c)   # 앱에서 2주 매수
+        self.assertEqual({k: u["qty"] for k, u in st["units"].items()}, {1: 3, 2: 5})                  # 마지막 차수에 더함
+        # 장부 재설정(rebase) 뒤: 보유 전체를 한 차수(키움 평단)로 합치고, 그 뒤 체결은 이어서 반영
+        ctx = mk(self.st, c, h=11, m=0, day=(2026, 12, 3), ask="101", shares=10, rows=rs + [row("U3", "BUY", 2, "103", "20261203", t="2026-12-03T15:00:00")])
+        ctx.last_rebase = {"created_utc": "20261202T10:00:00", "trading_day": "20261202", "shares": 8, "avg_cost": "100.75"}
+        st = self.st.units(ctx, c)
+        self.assertEqual({k: (u["qty"], str(u["px"])) for k, u in st["units"].items()}, {2: (8, "100.75"), 3: (2, "103")})
+        self.assertEqual(st["top"], 3)
+        p = self.st.plan_orders(mk(self.st, c, h=11, m=0, day=(2026, 12, 2), ask="102.1", shares=4, rows=rs))   # 2차 101 + 0.5x2 = 102 이상
+        self.assertEqual([x.slot for x in p], ["U3"])                                                  # 멈추지 않고 다음 차수 진행
 
     def test_idle_reason(self):
         with tempfile.TemporaryDirectory() as tmp:
@@ -147,7 +160,7 @@ class NQ60UniverseTest(unittest.TestCase):
         added = ensure_config(cfg, ["AAPL", "NEWX"], "20261201")
         self.assertEqual(added, ["NEWX"])
         n = cfg["strategies"]["nq60_newx"]
-        self.assertEqual((n["symbol"], n["module"], n["group"], n["dry_run"], n["history_start"]), ("NEWX", "k2.nq60", "nq60", True, "20261201"))
+        self.assertEqual((n["symbol"], n["module"], n["group"], n["dry_run"], n["history_start"]), ("NEWX", "k2.nq60", "nq60", False, "20261201"))
         self.assertEqual(ensure_config(cfg, ["NEWX"], "20261202"), [])
 
 

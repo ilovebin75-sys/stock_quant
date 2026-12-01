@@ -1115,7 +1115,7 @@
     },
     "nq60_aapl": {
       "enabled": true,
-      "dry_run": true,
+      "dry_run": false,
       "group": "nq60",
       "module": "k2.nq60",
       "symbol": "AAPL",
@@ -1146,11 +1146,14 @@
         "a_before_close_min": 30,
         "a_end_before_close_min": 10,
         "scan_dir": "~/stock_quant/qt_state_k2/nq60"
-      }
+      },
+      "auto_rebase_manual_sell": true,
+      "auto_rebase_manual_buy": true,
+      "auto_rebase_allow_open_orders": true
     },
     "nq60_nvda": {
       "enabled": true,
-      "dry_run": true,
+      "dry_run": false,
       "group": "nq60",
       "module": "k2.nq60",
       "symbol": "NVDA",
@@ -1181,11 +1184,14 @@
         "a_before_close_min": 30,
         "a_end_before_close_min": 10,
         "scan_dir": "~/stock_quant/qt_state_k2/nq60"
-      }
+      },
+      "auto_rebase_manual_sell": true,
+      "auto_rebase_manual_buy": true,
+      "auto_rebase_allow_open_orders": true
     },
     "nq60_msft": {
       "enabled": true,
-      "dry_run": true,
+      "dry_run": false,
       "group": "nq60",
       "module": "k2.nq60",
       "symbol": "MSFT",
@@ -1216,11 +1222,14 @@
         "a_before_close_min": 30,
         "a_end_before_close_min": 10,
         "scan_dir": "~/stock_quant/qt_state_k2/nq60"
-      }
+      },
+      "auto_rebase_manual_sell": true,
+      "auto_rebase_manual_buy": true,
+      "auto_rebase_allow_open_orders": true
     },
     "nq60_googl": {
       "enabled": true,
-      "dry_run": true,
+      "dry_run": false,
       "group": "nq60",
       "module": "k2.nq60",
       "symbol": "GOOGL",
@@ -1251,11 +1260,14 @@
         "a_before_close_min": 30,
         "a_end_before_close_min": 10,
         "scan_dir": "~/stock_quant/qt_state_k2/nq60"
-      }
+      },
+      "auto_rebase_manual_sell": true,
+      "auto_rebase_manual_buy": true,
+      "auto_rebase_allow_open_orders": true
     },
     "nq60_amzn": {
       "enabled": true,
-      "dry_run": true,
+      "dry_run": false,
       "group": "nq60",
       "module": "k2.nq60",
       "symbol": "AMZN",
@@ -1286,11 +1298,14 @@
         "a_before_close_min": 30,
         "a_end_before_close_min": 10,
         "scan_dir": "~/stock_quant/qt_state_k2/nq60"
-      }
+      },
+      "auto_rebase_manual_sell": true,
+      "auto_rebase_manual_buy": true,
+      "auto_rebase_allow_open_orders": true
     },
     "nq60_avgo": {
       "enabled": true,
-      "dry_run": true,
+      "dry_run": false,
       "group": "nq60",
       "module": "k2.nq60",
       "symbol": "AVGO",
@@ -1321,11 +1336,14 @@
         "a_before_close_min": 30,
         "a_end_before_close_min": 10,
         "scan_dir": "~/stock_quant/qt_state_k2/nq60"
-      }
+      },
+      "auto_rebase_manual_sell": true,
+      "auto_rebase_manual_buy": true,
+      "auto_rebase_allow_open_orders": true
     },
     "nq60_meta": {
       "enabled": true,
-      "dry_run": true,
+      "dry_run": false,
       "group": "nq60",
       "module": "k2.nq60",
       "symbol": "META",
@@ -1356,11 +1374,14 @@
         "a_before_close_min": 30,
         "a_end_before_close_min": 10,
         "scan_dir": "~/stock_quant/qt_state_k2/nq60"
-      }
+      },
+      "auto_rebase_manual_sell": true,
+      "auto_rebase_manual_buy": true,
+      "auto_rebase_allow_open_orders": true
     },
     "nq60_wmt": {
       "enabled": true,
-      "dry_run": true,
+      "dry_run": false,
       "group": "nq60",
       "module": "k2.nq60",
       "symbol": "WMT",
@@ -1391,11 +1412,14 @@
         "a_before_close_min": 30,
         "a_end_before_close_min": 10,
         "scan_dir": "~/stock_quant/qt_state_k2/nq60"
-      }
+      },
+      "auto_rebase_manual_sell": true,
+      "auto_rebase_manual_buy": true,
+      "auto_rebase_allow_open_orders": true
     },
     "nq60_asml": {
       "enabled": true,
-      "dry_run": true,
+      "dry_run": false,
       "group": "nq60",
       "module": "k2.nq60",
       "symbol": "ASML",
@@ -1426,11 +1450,14 @@
         "a_before_close_min": 30,
         "a_end_before_close_min": 10,
         "scan_dir": "~/stock_quant/qt_state_k2/nq60"
-      }
+      },
+      "auto_rebase_manual_sell": true,
+      "auto_rebase_manual_buy": true,
+      "auto_rebase_allow_open_orders": true
     },
     "nq60_cost": {
       "enabled": true,
-      "dry_run": true,
+      "dry_run": false,
       "group": "nq60",
       "module": "k2.nq60",
       "symbol": "COST",
@@ -1461,11 +1488,14 @@
         "a_before_close_min": 30,
         "a_end_before_close_min": 10,
         "scan_dir": "~/stock_quant/qt_state_k2/nq60"
-      }
+      },
+      "auto_rebase_manual_sell": true,
+      "auto_rebase_manual_buy": true,
+      "auto_rebase_allow_open_orders": true
     },
     "nq60_csco": {
       "enabled": true,
-      "dry_run": true,
+      "dry_run": false,
       "group": "nq60",
       "module": "k2.nq60",
       "symbol": "CSCO",
@@ -1496,11 +1526,14 @@
         "a_before_close_min": 30,
         "a_end_before_close_min": 10,
         "scan_dir": "~/stock_quant/qt_state_k2/nq60"
-      }
+      },
+      "auto_rebase_manual_sell": true,
+      "auto_rebase_manual_buy": true,
+      "auto_rebase_allow_open_orders": true
     },
     "nq60_intc": {
       "enabled": true,
-      "dry_run": true,
+      "dry_run": false,
       "group": "nq60",
       "module": "k2.nq60",
       "symbol": "INTC",
@@ -1531,11 +1564,14 @@
         "a_before_close_min": 30,
         "a_end_before_close_min": 10,
         "scan_dir": "~/stock_quant/qt_state_k2/nq60"
-      }
+      },
+      "auto_rebase_manual_sell": true,
+      "auto_rebase_manual_buy": true,
+      "auto_rebase_allow_open_orders": true
     },
     "nq60_amat": {
       "enabled": true,
-      "dry_run": true,
+      "dry_run": false,
       "group": "nq60",
       "module": "k2.nq60",
       "symbol": "AMAT",
@@ -1566,11 +1602,14 @@
         "a_before_close_min": 30,
         "a_end_before_close_min": 10,
         "scan_dir": "~/stock_quant/qt_state_k2/nq60"
-      }
+      },
+      "auto_rebase_manual_sell": true,
+      "auto_rebase_manual_buy": true,
+      "auto_rebase_allow_open_orders": true
     },
     "nq60_lrcx": {
       "enabled": true,
-      "dry_run": true,
+      "dry_run": false,
       "group": "nq60",
       "module": "k2.nq60",
       "symbol": "LRCX",
@@ -1601,11 +1640,14 @@
         "a_before_close_min": 30,
         "a_end_before_close_min": 10,
         "scan_dir": "~/stock_quant/qt_state_k2/nq60"
-      }
+      },
+      "auto_rebase_manual_sell": true,
+      "auto_rebase_manual_buy": true,
+      "auto_rebase_allow_open_orders": true
     },
     "nq60_txn": {
       "enabled": true,
-      "dry_run": true,
+      "dry_run": false,
       "group": "nq60",
       "module": "k2.nq60",
       "symbol": "TXN",
@@ -1636,11 +1678,14 @@
         "a_before_close_min": 30,
         "a_end_before_close_min": 10,
         "scan_dir": "~/stock_quant/qt_state_k2/nq60"
-      }
+      },
+      "auto_rebase_manual_sell": true,
+      "auto_rebase_manual_buy": true,
+      "auto_rebase_allow_open_orders": true
     },
     "nq60_panw": {
       "enabled": true,
-      "dry_run": true,
+      "dry_run": false,
       "group": "nq60",
       "module": "k2.nq60",
       "symbol": "PANW",
@@ -1671,11 +1716,14 @@
         "a_before_close_min": 30,
         "a_end_before_close_min": 10,
         "scan_dir": "~/stock_quant/qt_state_k2/nq60"
-      }
+      },
+      "auto_rebase_manual_sell": true,
+      "auto_rebase_manual_buy": true,
+      "auto_rebase_allow_open_orders": true
     },
     "nq60_nflx": {
       "enabled": true,
-      "dry_run": true,
+      "dry_run": false,
       "group": "nq60",
       "module": "k2.nq60",
       "symbol": "NFLX",
@@ -1706,11 +1754,14 @@
         "a_before_close_min": 30,
         "a_end_before_close_min": 10,
         "scan_dir": "~/stock_quant/qt_state_k2/nq60"
-      }
+      },
+      "auto_rebase_manual_sell": true,
+      "auto_rebase_manual_buy": true,
+      "auto_rebase_allow_open_orders": true
     },
     "nq60_amgn": {
       "enabled": true,
-      "dry_run": true,
+      "dry_run": false,
       "group": "nq60",
       "module": "k2.nq60",
       "symbol": "AMGN",
@@ -1741,11 +1792,14 @@
         "a_before_close_min": 30,
         "a_end_before_close_min": 10,
         "scan_dir": "~/stock_quant/qt_state_k2/nq60"
-      }
+      },
+      "auto_rebase_manual_sell": true,
+      "auto_rebase_manual_buy": true,
+      "auto_rebase_allow_open_orders": true
     },
     "nq60_lin": {
       "enabled": true,
-      "dry_run": true,
+      "dry_run": false,
       "group": "nq60",
       "module": "k2.nq60",
       "symbol": "LIN",
@@ -1776,11 +1830,14 @@
         "a_before_close_min": 30,
         "a_end_before_close_min": 10,
         "scan_dir": "~/stock_quant/qt_state_k2/nq60"
-      }
+      },
+      "auto_rebase_manual_sell": true,
+      "auto_rebase_manual_buy": true,
+      "auto_rebase_allow_open_orders": true
     },
     "nq60_crwd": {
       "enabled": true,
-      "dry_run": true,
+      "dry_run": false,
       "group": "nq60",
       "module": "k2.nq60",
       "symbol": "CRWD",
@@ -1811,11 +1868,14 @@
         "a_before_close_min": 30,
         "a_end_before_close_min": 10,
         "scan_dir": "~/stock_quant/qt_state_k2/nq60"
-      }
+      },
+      "auto_rebase_manual_sell": true,
+      "auto_rebase_manual_buy": true,
+      "auto_rebase_allow_open_orders": true
     },
     "nq60_gild": {
       "enabled": true,
-      "dry_run": true,
+      "dry_run": false,
       "group": "nq60",
       "module": "k2.nq60",
       "symbol": "GILD",
@@ -1846,11 +1906,14 @@
         "a_before_close_min": 30,
         "a_end_before_close_min": 10,
         "scan_dir": "~/stock_quant/qt_state_k2/nq60"
-      }
+      },
+      "auto_rebase_manual_sell": true,
+      "auto_rebase_manual_buy": true,
+      "auto_rebase_allow_open_orders": true
     },
     "nq60_arm": {
       "enabled": true,
-      "dry_run": true,
+      "dry_run": false,
       "group": "nq60",
       "module": "k2.nq60",
       "symbol": "ARM",
@@ -1881,11 +1944,14 @@
         "a_before_close_min": 30,
         "a_end_before_close_min": 10,
         "scan_dir": "~/stock_quant/qt_state_k2/nq60"
-      }
+      },
+      "auto_rebase_manual_sell": true,
+      "auto_rebase_manual_buy": true,
+      "auto_rebase_allow_open_orders": true
     },
     "nq60_klac": {
       "enabled": true,
-      "dry_run": true,
+      "dry_run": false,
       "group": "nq60",
       "module": "k2.nq60",
       "symbol": "KLAC",
@@ -1916,11 +1982,14 @@
         "a_before_close_min": 30,
         "a_end_before_close_min": 10,
         "scan_dir": "~/stock_quant/qt_state_k2/nq60"
-      }
+      },
+      "auto_rebase_manual_sell": true,
+      "auto_rebase_manual_buy": true,
+      "auto_rebase_allow_open_orders": true
     },
     "nq60_pep": {
       "enabled": true,
-      "dry_run": true,
+      "dry_run": false,
       "group": "nq60",
       "module": "k2.nq60",
       "symbol": "PEP",
@@ -1951,11 +2020,14 @@
         "a_before_close_min": 30,
         "a_end_before_close_min": 10,
         "scan_dir": "~/stock_quant/qt_state_k2/nq60"
-      }
+      },
+      "auto_rebase_manual_sell": true,
+      "auto_rebase_manual_buy": true,
+      "auto_rebase_allow_open_orders": true
     },
     "nq60_adi": {
       "enabled": true,
-      "dry_run": true,
+      "dry_run": false,
       "group": "nq60",
       "module": "k2.nq60",
       "symbol": "ADI",
@@ -1986,11 +2058,14 @@
         "a_before_close_min": 30,
         "a_end_before_close_min": 10,
         "scan_dir": "~/stock_quant/qt_state_k2/nq60"
-      }
+      },
+      "auto_rebase_manual_sell": true,
+      "auto_rebase_manual_buy": true,
+      "auto_rebase_allow_open_orders": true
     },
     "nq60_shop": {
       "enabled": true,
-      "dry_run": true,
+      "dry_run": false,
       "group": "nq60",
       "module": "k2.nq60",
       "symbol": "SHOP",
@@ -2021,11 +2096,14 @@
         "a_before_close_min": 30,
         "a_end_before_close_min": 10,
         "scan_dir": "~/stock_quant/qt_state_k2/nq60"
-      }
+      },
+      "auto_rebase_manual_sell": true,
+      "auto_rebase_manual_buy": true,
+      "auto_rebase_allow_open_orders": true
     },
     "nq60_qcom": {
       "enabled": true,
-      "dry_run": true,
+      "dry_run": false,
       "group": "nq60",
       "module": "k2.nq60",
       "symbol": "QCOM",
@@ -2056,11 +2134,14 @@
         "a_before_close_min": 30,
         "a_end_before_close_min": 10,
         "scan_dir": "~/stock_quant/qt_state_k2/nq60"
-      }
+      },
+      "auto_rebase_manual_sell": true,
+      "auto_rebase_manual_buy": true,
+      "auto_rebase_allow_open_orders": true
     },
     "nq60_tmus": {
       "enabled": true,
-      "dry_run": true,
+      "dry_run": false,
       "group": "nq60",
       "module": "k2.nq60",
       "symbol": "TMUS",
@@ -2091,11 +2172,14 @@
         "a_before_close_min": 30,
         "a_end_before_close_min": 10,
         "scan_dir": "~/stock_quant/qt_state_k2/nq60"
-      }
+      },
+      "auto_rebase_manual_sell": true,
+      "auto_rebase_manual_buy": true,
+      "auto_rebase_allow_open_orders": true
     },
     "nq60_isrg": {
       "enabled": true,
-      "dry_run": true,
+      "dry_run": false,
       "group": "nq60",
       "module": "k2.nq60",
       "symbol": "ISRG",
@@ -2126,11 +2210,14 @@
         "a_before_close_min": 30,
         "a_end_before_close_min": 10,
         "scan_dir": "~/stock_quant/qt_state_k2/nq60"
-      }
+      },
+      "auto_rebase_manual_sell": true,
+      "auto_rebase_manual_buy": true,
+      "auto_rebase_allow_open_orders": true
     },
     "nq60_mrvl": {
       "enabled": true,
-      "dry_run": true,
+      "dry_run": false,
       "group": "nq60",
       "module": "k2.nq60",
       "symbol": "MRVL",
@@ -2161,11 +2248,14 @@
         "a_before_close_min": 30,
         "a_end_before_close_min": 10,
         "scan_dir": "~/stock_quant/qt_state_k2/nq60"
-      }
+      },
+      "auto_rebase_manual_sell": true,
+      "auto_rebase_manual_buy": true,
+      "auto_rebase_allow_open_orders": true
     },
     "nq60_vrtx": {
       "enabled": true,
-      "dry_run": true,
+      "dry_run": false,
       "group": "nq60",
       "module": "k2.nq60",
       "symbol": "VRTX",
@@ -2196,11 +2286,14 @@
         "a_before_close_min": 30,
         "a_end_before_close_min": 10,
         "scan_dir": "~/stock_quant/qt_state_k2/nq60"
-      }
+      },
+      "auto_rebase_manual_sell": true,
+      "auto_rebase_manual_buy": true,
+      "auto_rebase_allow_open_orders": true
     },
     "nq60_app": {
       "enabled": true,
-      "dry_run": true,
+      "dry_run": false,
       "group": "nq60",
       "module": "k2.nq60",
       "symbol": "APP",
@@ -2231,11 +2324,14 @@
         "a_before_close_min": 30,
         "a_end_before_close_min": 10,
         "scan_dir": "~/stock_quant/qt_state_k2/nq60"
-      }
+      },
+      "auto_rebase_manual_sell": true,
+      "auto_rebase_manual_buy": true,
+      "auto_rebase_allow_open_orders": true
     },
     "nq60_sndk": {
       "enabled": true,
-      "dry_run": true,
+      "dry_run": false,
       "group": "nq60",
       "module": "k2.nq60",
       "symbol": "SNDK",
@@ -2266,11 +2362,14 @@
         "a_before_close_min": 30,
         "a_end_before_close_min": 10,
         "scan_dir": "~/stock_quant/qt_state_k2/nq60"
-      }
+      },
+      "auto_rebase_manual_sell": true,
+      "auto_rebase_manual_buy": true,
+      "auto_rebase_allow_open_orders": true
     },
     "nq60_adp": {
       "enabled": true,
-      "dry_run": true,
+      "dry_run": false,
       "group": "nq60",
       "module": "k2.nq60",
       "symbol": "ADP",
@@ -2301,11 +2400,14 @@
         "a_before_close_min": 30,
         "a_end_before_close_min": 10,
         "scan_dir": "~/stock_quant/qt_state_k2/nq60"
-      }
+      },
+      "auto_rebase_manual_sell": true,
+      "auto_rebase_manual_buy": true,
+      "auto_rebase_allow_open_orders": true
     },
     "nq60_sbux": {
       "enabled": true,
-      "dry_run": true,
+      "dry_run": false,
       "group": "nq60",
       "module": "k2.nq60",
       "symbol": "SBUX",
@@ -2336,11 +2438,14 @@
         "a_before_close_min": 30,
         "a_end_before_close_min": 10,
         "scan_dir": "~/stock_quant/qt_state_k2/nq60"
-      }
+      },
+      "auto_rebase_manual_sell": true,
+      "auto_rebase_manual_buy": true,
+      "auto_rebase_allow_open_orders": true
     },
     "nq60_stx": {
       "enabled": true,
-      "dry_run": true,
+      "dry_run": false,
       "group": "nq60",
       "module": "k2.nq60",
       "symbol": "STX",
@@ -2371,11 +2476,14 @@
         "a_before_close_min": 30,
         "a_end_before_close_min": 10,
         "scan_dir": "~/stock_quant/qt_state_k2/nq60"
-      }
+      },
+      "auto_rebase_manual_sell": true,
+      "auto_rebase_manual_buy": true,
+      "auto_rebase_allow_open_orders": true
     },
     "nq60_bkng": {
       "enabled": true,
-      "dry_run": true,
+      "dry_run": false,
       "group": "nq60",
       "module": "k2.nq60",
       "symbol": "BKNG",
@@ -2406,11 +2514,14 @@
         "a_before_close_min": 30,
         "a_end_before_close_min": 10,
         "scan_dir": "~/stock_quant/qt_state_k2/nq60"
-      }
+      },
+      "auto_rebase_manual_sell": true,
+      "auto_rebase_manual_buy": true,
+      "auto_rebase_allow_open_orders": true
     },
     "nq60_pdd": {
       "enabled": true,
-      "dry_run": true,
+      "dry_run": false,
       "group": "nq60",
       "module": "k2.nq60",
       "symbol": "PDD",
@@ -2441,11 +2552,14 @@
         "a_before_close_min": 30,
         "a_end_before_close_min": 10,
         "scan_dir": "~/stock_quant/qt_state_k2/nq60"
-      }
+      },
+      "auto_rebase_manual_sell": true,
+      "auto_rebase_manual_buy": true,
+      "auto_rebase_allow_open_orders": true
     },
     "nq60_wdc": {
       "enabled": true,
-      "dry_run": true,
+      "dry_run": false,
       "group": "nq60",
       "module": "k2.nq60",
       "symbol": "WDC",
@@ -2476,11 +2590,14 @@
         "a_before_close_min": 30,
         "a_end_before_close_min": 10,
         "scan_dir": "~/stock_quant/qt_state_k2/nq60"
-      }
+      },
+      "auto_rebase_manual_sell": true,
+      "auto_rebase_manual_buy": true,
+      "auto_rebase_allow_open_orders": true
     },
     "nq60_abnb": {
       "enabled": true,
-      "dry_run": true,
+      "dry_run": false,
       "group": "nq60",
       "module": "k2.nq60",
       "symbol": "ABNB",
@@ -2511,11 +2628,14 @@
         "a_before_close_min": 30,
         "a_end_before_close_min": 10,
         "scan_dir": "~/stock_quant/qt_state_k2/nq60"
-      }
+      },
+      "auto_rebase_manual_sell": true,
+      "auto_rebase_manual_buy": true,
+      "auto_rebase_allow_open_orders": true
     },
     "nq60_mar": {
       "enabled": true,
-      "dry_run": true,
+      "dry_run": false,
       "group": "nq60",
       "module": "k2.nq60",
       "symbol": "MAR",
@@ -2546,11 +2666,14 @@
         "a_before_close_min": 30,
         "a_end_before_close_min": 10,
         "scan_dir": "~/stock_quant/qt_state_k2/nq60"
-      }
+      },
+      "auto_rebase_manual_sell": true,
+      "auto_rebase_manual_buy": true,
+      "auto_rebase_allow_open_orders": true
     },
     "nq60_ceg": {
       "enabled": true,
-      "dry_run": true,
+      "dry_run": false,
       "group": "nq60",
       "module": "k2.nq60",
       "symbol": "CEG",
@@ -2581,11 +2704,14 @@
         "a_before_close_min": 30,
         "a_end_before_close_min": 10,
         "scan_dir": "~/stock_quant/qt_state_k2/nq60"
-      }
+      },
+      "auto_rebase_manual_sell": true,
+      "auto_rebase_manual_buy": true,
+      "auto_rebase_allow_open_orders": true
     },
     "nq60_regn": {
       "enabled": true,
-      "dry_run": true,
+      "dry_run": false,
       "group": "nq60",
       "module": "k2.nq60",
       "symbol": "REGN",
@@ -2616,11 +2742,14 @@
         "a_before_close_min": 30,
         "a_end_before_close_min": 10,
         "scan_dir": "~/stock_quant/qt_state_k2/nq60"
-      }
+      },
+      "auto_rebase_manual_sell": true,
+      "auto_rebase_manual_buy": true,
+      "auto_rebase_allow_open_orders": true
     },
     "nq60_csx": {
       "enabled": true,
-      "dry_run": true,
+      "dry_run": false,
       "group": "nq60",
       "module": "k2.nq60",
       "symbol": "CSX",
@@ -2651,11 +2780,14 @@
         "a_before_close_min": 30,
         "a_end_before_close_min": 10,
         "scan_dir": "~/stock_quant/qt_state_k2/nq60"
-      }
+      },
+      "auto_rebase_manual_sell": true,
+      "auto_rebase_manual_buy": true,
+      "auto_rebase_allow_open_orders": true
     },
     "nq60_adbe": {
       "enabled": true,
-      "dry_run": true,
+      "dry_run": false,
       "group": "nq60",
       "module": "k2.nq60",
       "symbol": "ADBE",
@@ -2686,11 +2818,14 @@
         "a_before_close_min": 30,
         "a_end_before_close_min": 10,
         "scan_dir": "~/stock_quant/qt_state_k2/nq60"
-      }
+      },
+      "auto_rebase_manual_sell": true,
+      "auto_rebase_manual_buy": true,
+      "auto_rebase_allow_open_orders": true
     },
     "nq60_ftnt": {
       "enabled": true,
-      "dry_run": true,
+      "dry_run": false,
       "group": "nq60",
       "module": "k2.nq60",
       "symbol": "FTNT",
@@ -2721,11 +2856,14 @@
         "a_before_close_min": 30,
         "a_end_before_close_min": 10,
         "scan_dir": "~/stock_quant/qt_state_k2/nq60"
-      }
+      },
+      "auto_rebase_manual_sell": true,
+      "auto_rebase_manual_buy": true,
+      "auto_rebase_allow_open_orders": true
     },
     "nq60_intu": {
       "enabled": true,
-      "dry_run": true,
+      "dry_run": false,
       "group": "nq60",
       "module": "k2.nq60",
       "symbol": "INTU",
@@ -2756,11 +2894,14 @@
         "a_before_close_min": 30,
         "a_end_before_close_min": 10,
         "scan_dir": "~/stock_quant/qt_state_k2/nq60"
-      }
+      },
+      "auto_rebase_manual_sell": true,
+      "auto_rebase_manual_buy": true,
+      "auto_rebase_allow_open_orders": true
     },
     "nq60_mnst": {
       "enabled": true,
-      "dry_run": true,
+      "dry_run": false,
       "group": "nq60",
       "module": "k2.nq60",
       "symbol": "MNST",
@@ -2791,11 +2932,14 @@
         "a_before_close_min": 30,
         "a_end_before_close_min": 10,
         "scan_dir": "~/stock_quant/qt_state_k2/nq60"
-      }
+      },
+      "auto_rebase_manual_sell": true,
+      "auto_rebase_manual_buy": true,
+      "auto_rebase_allow_open_orders": true
     },
     "nq60_mrna": {
       "enabled": true,
-      "dry_run": true,
+      "dry_run": false,
       "group": "nq60",
       "module": "k2.nq60",
       "symbol": "MRNA",
@@ -2826,11 +2970,14 @@
         "a_before_close_min": 30,
         "a_end_before_close_min": 10,
         "scan_dir": "~/stock_quant/qt_state_k2/nq60"
-      }
+      },
+      "auto_rebase_manual_sell": true,
+      "auto_rebase_manual_buy": true,
+      "auto_rebase_allow_open_orders": true
     },
     "nq60_ctas": {
       "enabled": true,
-      "dry_run": true,
+      "dry_run": false,
       "group": "nq60",
       "module": "k2.nq60",
       "symbol": "CTAS",
@@ -2861,11 +3008,14 @@
         "a_before_close_min": 30,
         "a_end_before_close_min": 10,
         "scan_dir": "~/stock_quant/qt_state_k2/nq60"
-      }
+      },
+      "auto_rebase_manual_sell": true,
+      "auto_rebase_manual_buy": true,
+      "auto_rebase_allow_open_orders": true
     },
     "nq60_cmcsa": {
       "enabled": true,
-      "dry_run": true,
+      "dry_run": false,
       "group": "nq60",
       "module": "k2.nq60",
       "symbol": "CMCSA",
@@ -2896,11 +3046,14 @@
         "a_before_close_min": 30,
         "a_end_before_close_min": 10,
         "scan_dir": "~/stock_quant/qt_state_k2/nq60"
-      }
+      },
+      "auto_rebase_manual_sell": true,
+      "auto_rebase_manual_buy": true,
+      "auto_rebase_allow_open_orders": true
     },
     "nq60_cdns": {
       "enabled": true,
-      "dry_run": true,
+      "dry_run": false,
       "group": "nq60",
       "module": "k2.nq60",
       "symbol": "CDNS",
@@ -2931,11 +3084,14 @@
         "a_before_close_min": 30,
         "a_end_before_close_min": 10,
         "scan_dir": "~/stock_quant/qt_state_k2/nq60"
-      }
+      },
+      "auto_rebase_manual_sell": true,
+      "auto_rebase_manual_buy": true,
+      "auto_rebase_allow_open_orders": true
     },
     "nq60_snps": {
       "enabled": true,
-      "dry_run": true,
+      "dry_run": false,
       "group": "nq60",
       "module": "k2.nq60",
       "symbol": "SNPS",
@@ -2966,11 +3122,14 @@
         "a_before_close_min": 30,
         "a_end_before_close_min": 10,
         "scan_dir": "~/stock_quant/qt_state_k2/nq60"
-      }
+      },
+      "auto_rebase_manual_sell": true,
+      "auto_rebase_manual_buy": true,
+      "auto_rebase_allow_open_orders": true
     },
     "nq60_mdlz": {
       "enabled": true,
-      "dry_run": true,
+      "dry_run": false,
       "group": "nq60",
       "module": "k2.nq60",
       "symbol": "MDLZ",
@@ -3001,11 +3160,14 @@
         "a_before_close_min": 30,
         "a_end_before_close_min": 10,
         "scan_dir": "~/stock_quant/qt_state_k2/nq60"
-      }
+      },
+      "auto_rebase_manual_sell": true,
+      "auto_rebase_manual_buy": true,
+      "auto_rebase_allow_open_orders": true
     },
     "nq60_meli": {
       "enabled": true,
-      "dry_run": true,
+      "dry_run": false,
       "group": "nq60",
       "module": "k2.nq60",
       "symbol": "MELI",
@@ -3036,11 +3198,14 @@
         "a_before_close_min": 30,
         "a_end_before_close_min": 10,
         "scan_dir": "~/stock_quant/qt_state_k2/nq60"
-      }
+      },
+      "auto_rebase_manual_sell": true,
+      "auto_rebase_manual_buy": true,
+      "auto_rebase_allow_open_orders": true
     },
     "nq60_dash": {
       "enabled": true,
-      "dry_run": true,
+      "dry_run": false,
       "group": "nq60",
       "module": "k2.nq60",
       "symbol": "DASH",
@@ -3071,11 +3236,14 @@
         "a_before_close_min": 30,
         "a_end_before_close_min": 10,
         "scan_dir": "~/stock_quant/qt_state_k2/nq60"
-      }
+      },
+      "auto_rebase_manual_sell": true,
+      "auto_rebase_manual_buy": true,
+      "auto_rebase_allow_open_orders": true
     },
     "nq60_rost": {
       "enabled": true,
-      "dry_run": true,
+      "dry_run": false,
       "group": "nq60",
       "module": "k2.nq60",
       "symbol": "ROST",
@@ -3106,11 +3274,14 @@
         "a_before_close_min": 30,
         "a_end_before_close_min": 10,
         "scan_dir": "~/stock_quant/qt_state_k2/nq60"
-      }
+      },
+      "auto_rebase_manual_sell": true,
+      "auto_rebase_manual_buy": true,
+      "auto_rebase_allow_open_orders": true
     },
     "nq60_mu": {
       "enabled": true,
-      "dry_run": true,
+      "dry_run": false,
       "group": "nq60",
       "module": "k2.nq60",
       "symbol": "MU",
@@ -3141,11 +3312,14 @@
         "a_before_close_min": 30,
         "a_end_before_close_min": 10,
         "scan_dir": "~/stock_quant/qt_state_k2/nq60"
-      }
+      },
+      "auto_rebase_manual_sell": true,
+      "auto_rebase_manual_buy": true,
+      "auto_rebase_allow_open_orders": true
     },
     "nq60_amd": {
       "enabled": true,
-      "dry_run": true,
+      "dry_run": false,
       "group": "nq60",
       "module": "k2.nq60",
       "symbol": "AMD",
@@ -3176,11 +3350,14 @@
         "a_before_close_min": 30,
         "a_end_before_close_min": 10,
         "scan_dir": "~/stock_quant/qt_state_k2/nq60"
-      }
+      },
+      "auto_rebase_manual_sell": true,
+      "auto_rebase_manual_buy": true,
+      "auto_rebase_allow_open_orders": true
     },
     "nq60_orly": {
       "enabled": true,
-      "dry_run": true,
+      "dry_run": false,
       "group": "nq60",
       "module": "k2.nq60",
       "symbol": "ORLY",
@@ -3211,7 +3388,10 @@
         "a_before_close_min": 30,
         "a_end_before_close_min": 10,
         "scan_dir": "~/stock_quant/qt_state_k2/nq60"
-      }
+      },
+      "auto_rebase_manual_sell": true,
+      "auto_rebase_manual_buy": true,
+      "auto_rebase_allow_open_orders": true
     }
   }
 }

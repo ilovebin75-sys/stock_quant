@@ -12,7 +12,7 @@ N: 차수마다 그 매수 시점 기준 직전 20일 '|전일 대비 종가 변
 손절(L1~L4): 차수마다 그 매수가 - stop_k(3) x N(그 차수 N) 이하로 매수호가가 내려오면 그 차수 수량만 지정가 매도 @ 매수호가 x 0.97.
 청산(X): 1차 매수 다음 거래일부터, 장 마감 30분 전~10분 전 현재가 < EMA10 이면 남은 전량 지정가 매도 @ 매수호가 x 0.97.
 가격 자료: 엔진이 넣어 주는 일봉 완결 봉(ctx.trend['closes']) + 분할 자동 보정. 장중 손절·추가는 러너 실행(5분)마다 확인.
-앱에서 같은 종목을 직접 사고팔면 차수 장부가 맞지 않으므로 이 전략은 멈춘다(auto_rebase 꺼짐)."""
+앱에서 직접 사고팔아도 장부에 자동 반영된다(auto_rebase 켜짐, 2026-12-01). 재설정 뒤에는 보유 전체를 한 차수(키움 평단, 그날 N)로 합쳐 이어 간다."""
 import json
 from datetime import datetime
 from decimal import Decimal, ROUND_FLOOR, ROUND_HALF_UP
@@ -132,17 +132,19 @@ class Strategy(BaseStrategy):
         return price * self._d("fx_krw_per_usd", "1400") > self._d("max_price_krw", "500000")
 
     # ---- 차수 장부 (이 전략 저널에서 다시 만든다) ----
-    def units(self, ctx, closes):
-        rows = sorted((dict(r) for r in ctx.history_rows), key=lambda r: (r["created_utc"], r["intent_key"]))
-        seg, held = [], 0
-        for r in rows:                                   # 마지막으로 보유 0주가 된 뒤의 행만
-            seg.append(r)
-            q = r["filled_qty"] or 0
-            held += q if r["side"] == "BUY" else -q
-            if held <= 0 and q:
-                seg, held = [], 0
-        units, stopped, open_buy, first_day = {}, False, False, None
-        for r in seg:
+    def _apply(self, rows, closes, units, stopped, first_day, reset_on_flat=True):
+        """체결 행을 차수 장부에 순서대로 반영. reset_on_flat: 행만으로 보유가 0주가 되면 그 뒤부터 새 포지션."""
+        if reset_on_flat:
+            seg, held = [], sum(u["qty"] for u in units.values())
+            for r in rows:
+                seg.append(r)
+                q = r["filled_qty"] or 0
+                held += q if r["side"] == "BUY" else -q
+                if held <= 0 and q:
+                    seg, held, units, stopped, first_day = [], 0, {}, False, None
+            rows = seg
+        open_buy = False
+        for r in rows:
             s, q = r["slot"], r["filled_qty"] or 0
             if r["side"] == "BUY":
                 if r["state"] in ("ACKED", "PARTIAL", "UNKNOWN", "RESERVED"):
@@ -150,9 +152,9 @@ class Strategy(BaseStrategy):
                 if not q:
                     continue
                 k = 1 if s == "E" else int(s[1:])
-                px = dec(r["fill_price"], "FILL_PRICE") if r["fill_price"] is not None else None
-                if px is None:
+                if r["fill_price"] is None:
                     raise Blocked("NQ60_FILL_PRICE_MISSING_" + r["intent_key"])
+                px = dec(r["fill_price"], "FILL_PRICE")
                 prev = [c for d, c in closes if d < r["trading_day"]]
                 n = n_of(prev + [px]) if k == 1 else n_of(prev)
                 if n is None or n <= 0:
@@ -168,22 +170,60 @@ class Strategy(BaseStrategy):
                     stopped = True
                 if not q:
                     continue
-                if s.startswith("L"):
-                    k = int(s[1:])
-                    if k not in units or q > units[k]["qty"]:
-                        raise Blocked("NQ60_STOP_QTY_MISMATCH")
-                    units[k]["qty"] -= q
+                k = int(s[1:]) if s.startswith("L") and s[1:].isdigit() else None
+                if k in units:                           # 그 차수 손절
+                    take = min(q, units[k]["qty"]); units[k]["qty"] -= take; q -= take
                     if units[k]["qty"] == 0:
                         del units[k]
-                else:                                    # X(청산) 등: 남은 수량에서 차수 높은 쪽부터 뺀다
-                    for k in sorted(units, reverse=True):
-                        take = min(q, units[k]["qty"]); units[k]["qty"] -= take; q -= take
-                        if units[k]["qty"] == 0:
-                            del units[k]
-                        if q == 0:
-                            break
-        if sum(u["qty"] for u in units.values()) != ctx.shares:
-            raise Blocked(f"NQ60_UNIT_LEDGER_MISMATCH_units={sum(u['qty'] for u in units.values())}_ledger={ctx.shares}")
+                for k2 in sorted(units, reverse=True):   # X(청산)·남는 수량: 차수 높은 쪽부터 뺀다
+                    if q == 0:
+                        break
+                    take = min(q, units[k2]["qty"]); units[k2]["qty"] -= take; q -= take
+                    if units[k2]["qty"] == 0:
+                        del units[k2]
+        return units, stopped, first_day, open_buy
+
+    def units(self, ctx, closes):
+        """차수 장부. 앱 직접 매매로 장부가 재설정(rebase)됐으면 그 시점 보유 전체를 한 차수로 합쳐(키움 평단, 그날 기준 N)
+        이어 가고, 마지막에 장부 수량과 다르면 차수 높은 쪽에서 빼거나 마지막 차수에 더해 맞춘다 (멈추지 않음)."""
+        rows = sorted((dict(r) for r in ctx.history_rows), key=lambda r: (r["created_utc"], r["intent_key"]))
+        rb = getattr(ctx, "last_rebase", None)
+        cvals = [c for _, c in closes]
+        if rb:
+            pre = [r for r in rows if r["created_utc"] <= rb["created_utc"]]
+            post = [r for r in rows if r["created_utc"] > rb["created_utc"]]
+            pu, stopped, first_day, _ = self._apply(pre, closes, {}, False, None)
+            units = {}
+            if int(rb["shares"]) > 0:
+                k = max([1] + list(pu))
+                n = n_of([c for d, c in closes if d < rb["trading_day"]]) or n_of(cvals)
+                if not n or n <= 0:
+                    raise Blocked("NQ60_N_UNAVAILABLE")
+                units[k] = {"qty": int(rb["shares"]), "px": dec(rb["avg_cost"], "REBASE_AVG"), "n": n, "day": rb["trading_day"]}
+                first_day = first_day or rb["trading_day"]
+            else:
+                stopped, first_day = False, None
+            units, stopped, first_day, open_buy = self._apply(post, closes, units, stopped, first_day)
+        else:
+            units, stopped, first_day, open_buy = self._apply(rows, closes, {}, False, None)
+        diff = ctx.shares - sum(u["qty"] for u in units.values())
+        if diff < 0:                                     # 장부가 더 적음(앱 매도 등): 차수 높은 쪽부터 뺀다
+            q = -diff
+            for k in sorted(units, reverse=True):
+                take = min(q, units[k]["qty"]); units[k]["qty"] -= take; q -= take
+                if units[k]["qty"] == 0:
+                    del units[k]
+                if q == 0:
+                    break
+        elif diff > 0:                                   # 장부가 더 많음(앱 매수 등): 마지막 차수에 더한다
+            if units:
+                units[max(units)]["qty"] += diff
+            else:
+                n = n_of(cvals)
+                if not n or n <= 0:
+                    raise Blocked("NQ60_N_UNAVAILABLE")
+                units[1] = {"qty": diff, "px": ctx.avg_cost if ctx.avg_cost > 0 else cvals[-1], "n": n, "day": "00000000"}
+                first_day = first_day or "00000000"
         top = max(units) if units else 0
         return {"units": units, "stopped": stopped, "open_buy": open_buy, "first_day": first_day, "top": top}
 

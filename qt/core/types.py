@@ -62,4 +62,5 @@ class Ctx:
     prev_session: str | None = None                        # 직전 미국 거래일 YYYY-MM-DD (VIX 최신성 검사용)
     fx_krw_per_usd: Decimal | None = None                  # 키움 잔고 행의 환율 (보유가 없으면 None)
     long_started: bool = True
+    last_rebase: dict | None = None                        # [2026-12-01] 이 전략의 마지막 장부 재설정(앱 직접 매매) 기록 (NQ60 차수 장부용)
     group_entries_today: int = 0                           # [k2 2026-11-29] 같은 그룹(sc['group']) 전략들이 오늘 낸 1차 진입(E) 건수 (NQ60 하루 2종목 제한)                              # [k2 2026-11-23] 짝 롱 전략이 한 번이라도 매수했는지 (설정 wait_for_long 이 있을 때만 의미)

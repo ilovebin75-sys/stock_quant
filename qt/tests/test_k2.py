@@ -133,7 +133,7 @@ class ConfigSeparationTest(unittest.TestCase):
         nq = [k for k, v in cfg["strategies"].items() if v.get("group") == "nq60"]
         self.assertGreaterEqual(len(nq), 57)                                 # 매일 순위에 따라 새 종목 자동 추가
         self.assertFalse({"nq60_tsla", "nq60_pltr", "nq60_spcx"} & set(nq))
-        self.assertTrue(all(cfg["strategies"][k].get("dry_run") is True for k in nq))   # 모의 실행부터
+        self.assertTrue(all(cfg["strategies"][k].get("dry_run") is False for k in nq))  # 2026-12-01 실매매 전환
 
 
 if __name__ == "__main__":
@@ -628,8 +628,6 @@ class K2ManualSellTest(unittest.TestCase):
         from pathlib import Path
         cfg = json.load(open(Path(__file__).resolve().parents[2] / "qt_config_k2.json"))["strategies"]
         for k, v in cfg.items():
-            if v.get("group") == "nq60":
-                continue                                                 # NQ60 은 차수 장부라 앱 매매 자동 반영 안 함(멈춤)
             for f in ("auto_rebase_manual_sell", "auto_rebase_manual_buy", "auto_rebase_allow_open_orders"):
                 self.assertIs(v.get(f), True, (k, f))
 

@@ -470,6 +470,7 @@ def run_strategy(strategy, sc, g, db, sessions, io, now, *, live=False, transpor
               ever_bought=any(it["state"] in SENT_STATES and it["side"] == "BUY" for it in rows),
               filled_sells_this_cycle=filled_sells_in_cycle(rows, start, cycle_no, strategy.cycle_len, sessions),
               history_rows=[dict(it) for it in rows])
+    ctx.last_rebase = journal.last_rebase(db, strategy.strategy_id)
     grp = sc.get("group")
     if grp:                                                             # 같은 그룹 전략들이 오늘 낸 1차 진입(E) 건수
         ctx.group_entries_today = sum(1 for it in journal.intents(db) if str(it["strategy_id"]).startswith(str(grp) + "_")
