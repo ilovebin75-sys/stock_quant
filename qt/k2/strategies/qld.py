@@ -195,9 +195,14 @@ class Strategy(BaseStrategy):
                 plans.append(OrderPlan("B", "BUY", qb, "LIMIT", b, "avg-1"))
         if self._a_window(ctx) and (not self._needs_rsi(ctx) or self._entry_ok(ctx)):
             a = (ctx.ask * dec(self._p("a_ref_multiplier", "1.10"), "A_MULT")).quantize(CENT, rounding=ROUND_HALF_UP)
+            note = "ask*1.10"
+            s_px = [p.price for p in plans if p.slot == "S"]
+            if s_px and a >= min(s_px):                               # [2026-12-01] 자전거래 방지: 매수 한도가 내 익절 매도가 이상이면 키움이 거절
+                a = min(s_px) - CENT                                  # 익절가 - 1센트로 낮춤 (종가가 익절가 이상이면 익절이 먼저 체결되므로 잃는 것 없음)
+                note = f"ask*1.10 -> 익절가 {min(s_px)} 아래로 낮춤(자전거래 방지)"
             qa = self._order_qty("a_qty", a)
             if qa >= 1:                                               # 예산으로 1주도 못 사면 A 없음
-                plans.append(OrderPlan("A", "BUY", qa, "LOC", a, "ask*1.10"))
+                plans.append(OrderPlan("A", "BUY", qa, "LOC", a, note))
         return plans
 
     def sell_signals(self, ctx):

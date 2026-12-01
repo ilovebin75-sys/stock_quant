@@ -18,6 +18,13 @@ def _sc(sym, module=None):
     return sc
 
 
+def _fixed_budget(sid, sc):
+    """TSLA 정지·예산 테스트는 가격 수준(1주 $428.57 = 60만원)에 맞춰 짜여 있어, 설정값이 바뀌어도(2026-12-01 70만원) 60만원 기준으로 검사한다."""
+    if sid in ("tsla_pro", "tsls_pro"):
+        sc = {**sc, "params": {**sc["params"], "a_budget_krw": "600000"} if sid == "tsla_pro" else {**sc["params"], "pause_budget_krw": "600000"}}
+    return sc
+
+
 class LoaderTest(unittest.TestCase):
     def test_default_path_unchanged(self):
         self.assertEqual(_module_path("qld", {}), "qt.strategies.qld")
@@ -124,7 +131,7 @@ class ConfigSeparationTest(unittest.TestCase):
             self.assertEqual(sc["module"], "k2.nq60" if sc.get("group") == "nq60" else "k2." + sid)
             load_strategy(sid, sc)
         nq = [k for k, v in cfg["strategies"].items() if v.get("group") == "nq60"]
-        self.assertEqual(len(nq), 57)                                        # 나스닥 상위 60 - TSLA·PLTR·SPCX
+        self.assertGreaterEqual(len(nq), 57)                                 # 매일 순위에 따라 새 종목 자동 추가
         self.assertFalse({"nq60_tsla", "nq60_pltr", "nq60_spcx"} & set(nq))
         self.assertTrue(all(cfg["strategies"][k].get("dry_run") is True for k in nq))   # 모의 실행부터
 
@@ -185,7 +192,7 @@ class QqqmPsqProTest(unittest.TestCase):
     """k2 QQQM/PSQ 롱숏: 신호는 항상 QQQM EMA10/EMA20. 상승 -> QQQM 매수 + PSQ 전량 매도, 하락 -> 반대."""
     qqqm = "251.23"
     def _st(self, sid):
-        return load_strategy(sid, json.loads((ROOT / "qt_config_k2.json").read_text())["strategies"][sid])
+        return load_strategy(sid, _fixed_budget(sid, json.loads((ROOT / "qt_config_k2.json").read_text())["strategies"][sid]))
 
     def _ctx(self, hh, mm, shares, avg, ask, bull):
         from datetime import datetime
@@ -266,7 +273,7 @@ class QqqmPauseTest(unittest.TestCase):
                    existing_slots_today=set())
 
     def _st(self, sid):
-        return load_strategy(sid, json.loads((ROOT / "qt_config_k2.json").read_text())["strategies"][sid])
+        return load_strategy(sid, _fixed_budget(sid, json.loads((ROOT / "qt_config_k2.json").read_text())["strategies"][sid]))
 
     def plans(self, sid, *a, **k):
         return [(p.slot, p.side, p.qty) for p in self._st(sid).plan_orders(self._ctx(*a, **k))]
@@ -308,7 +315,7 @@ class TslaTslsProTest(unittest.TestCase):
     _hlc = QqqmPauseTest._hlc
 
     def _st(self, sid):
-        return load_strategy(sid, json.loads((ROOT / "qt_config_k2.json").read_text())["strategies"][sid])
+        return load_strategy(sid, _fixed_budget(sid, json.loads((ROOT / "qt_config_k2.json").read_text())["strategies"][sid]))
 
     def plans(self, sid, *a, **k):
         return [(p.slot, p.side, p.qty, str(p.price)) for p in self._st(sid).plan_orders(self._ctx(*a, **k))]
@@ -353,7 +360,7 @@ class TslaPauseSameAsQqqmTest(unittest.TestCase):
                  D(str(start + step * i))) for i in range(n)]                     # 360 -> 449 상승
 
     def _st(self, sid):
-        return load_strategy(sid, json.loads((ROOT / "qt_config_k2.json").read_text())["strategies"][sid])
+        return load_strategy(sid, _fixed_budget(sid, json.loads((ROOT / "qt_config_k2.json").read_text())["strategies"][sid]))
 
     def plans(self, sid, *a, **k):
         return [(p.slot, p.side, p.qty) for p in self._st(sid).plan_orders(self._ctx(*a, **k))]
@@ -384,7 +391,7 @@ class NvdaProTest(unittest.TestCase):
     _hlc = QqqmPauseTest._hlc
 
     def _st(self, sid):
-        return load_strategy(sid, json.loads((ROOT / "qt_config_k2.json").read_text())["strategies"][sid])
+        return load_strategy(sid, _fixed_budget(sid, json.loads((ROOT / "qt_config_k2.json").read_text())["strategies"][sid]))
 
     def plans(self, sid, *a, **k):
         return [(p.slot, p.side, p.qty) for p in self._st(sid).plan_orders(self._ctx(*a, **k))]
@@ -415,7 +422,7 @@ class BudgetReportLineTest(unittest.TestCase):
                         ask=D(ask), bid=D(ask), quote_date="20261123", cash_date="20261123", last_price=D(ask))
 
     def _st(self, sid):
-        return load_strategy(sid, json.loads((ROOT / "qt_config_k2.json").read_text())["strategies"][sid])
+        return load_strategy(sid, _fixed_budget(sid, json.loads((ROOT / "qt_config_k2.json").read_text())["strategies"][sid]))
 
     def test_long_side_lines(self):
         ok = self._st("tsla_pro").budget_status(self._snap("400.00"))
@@ -449,7 +456,7 @@ class MetaProTest(unittest.TestCase):
     _hlc = QqqmPauseTest._hlc
 
     def _st(self, sid):
-        return load_strategy(sid, json.loads((ROOT / "qt_config_k2.json").read_text())["strategies"][sid])
+        return load_strategy(sid, _fixed_budget(sid, json.loads((ROOT / "qt_config_k2.json").read_text())["strategies"][sid]))
 
     def plans(self, sid, *a, **k):
         return [(p.slot, p.side, p.qty, str(p.price)) for p in self._st(sid).plan_orders(self._ctx(*a, **k))]
@@ -478,7 +485,7 @@ class NflxAmdProTest(unittest.TestCase):
     _hlc = QqqmPauseTest._hlc
 
     def _st(self, sid):
-        return load_strategy(sid, json.loads((ROOT / "qt_config_k2.json").read_text())["strategies"][sid])
+        return load_strategy(sid, _fixed_budget(sid, json.loads((ROOT / "qt_config_k2.json").read_text())["strategies"][sid]))
 
     def plans(self, sid, *a, **k):
         return [(p.slot, p.side, p.qty, str(p.price)) for p in self._st(sid).plan_orders(self._ctx(*a, **k))]
@@ -731,6 +738,27 @@ class K2ManualSellTest(unittest.TestCase):
             early = datetime(2026, 11, 27, 13, 0, tzinfo=NY)                 # 조기폐장: 12:35~12:50
             c = mk(12, 36, low); c.session_close = early; c.now_ny = datetime(2026, 11, 27, 12, 36, tzinfo=NY)
             self.assertTrue(st.wants_cancel_all(c), sid)
+
+    def test_k2_qld_a_below_own_take_profit(self):
+        """[2026-12-01] 자전거래 방지: A(LOC) 한도가 같은 전략의 익절 매도가 이상이면 익절가 - 1센트로 낮춘다 (TQQQ 11/30 거절 사례)."""
+        import json
+        from datetime import datetime
+        from decimal import Decimal
+        from pathlib import Path
+        from qt.core.common import NY
+        from qt.core.types import Ctx
+        from qt.strategies import load_strategy
+        cfg = json.load(open(Path(__file__).resolve().parents[2] / "qt_config_k2.json"))["strategies"]
+        st = load_strategy("tqqq_qld", {**cfg["tqqq_qld"], "params": {**cfg["tqqq_qld"]["params"], "exit_enabled": False}})
+        now = datetime(2026, 11, 30, 15, 31, tzinfo=NY)
+        ctx = Ctx(now_ny=now, session_open=now.replace(hour=9, minute=30), session_close=now.replace(hour=16, minute=0),
+                  cycle_no=1, cycle_day=2, shares=77, avg_cost=Decimal("47.37"), ask=Decimal("50.65"), bid=Decimal("50.64"),
+                  last_price=Decimal("50.65"), ever_bought=True)
+        p = {x.slot: x for x in st.plan_orders(ctx)}
+        self.assertEqual(p["S"].price, Decimal("54.48"))                 # 47.37 x 1.15
+        self.assertEqual(p["A"].price, Decimal("54.47"))                 # 50.65 x 1.10 = 55.72 -> 54.47
+        ctx.ask = Decimal("45.00"); p = {x.slot: x for x in st.plan_orders(ctx)}
+        self.assertEqual(p["A"].price, Decimal("49.50"))                 # 익절가보다 낮으면 그대로
 
     def test_k2_a_window_relative_to_close(self):
         """[2026-11-26] A 매수·전환 시간창 = 마감 30분 전 ~ 10분 전. 조기폐장(13:00)이면 12:30~12:50."""

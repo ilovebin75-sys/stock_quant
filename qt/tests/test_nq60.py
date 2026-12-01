@@ -48,7 +48,7 @@ class NQ60Test(unittest.TestCase):
     def test_config_57_dry_run(self):
         cfg = json.load(open(ROOT / "qt_config_k2.json"))["strategies"]
         nq = {k: v for k, v in cfg.items() if v.get("group") == "nq60"}
-        self.assertEqual(len(nq), 57)
+        self.assertGreaterEqual(len(nq), 57)                 # 새 종목은 후보 찾기가 자동 추가
         for k, v in nq.items():
             self.assertTrue(v["dry_run"] and v["enabled"] and v["module"] == "k2.nq60", k)
             self.assertEqual(v["params"]["stop_k"], "3"); self.assertEqual(v["params"]["add_k"], "0.5")
