@@ -10,7 +10,7 @@ D = Path(__file__).resolve().parent
 sym = (sys.argv[1] if len(sys.argv) > 1 else "SSO").upper()
 start = sys.argv[2] if len(sys.argv) > 2 else "2025-01-01"
 FX, BUDGET = 1450, 1_000_000
-TIERS, EXIT = (20, 25, 30), 15
+TIERS = (20, 25, 30); EXIT = float(sys.argv[3]) if len(sys.argv) > 3 else 15
 v = {r["date"]: float(r["vix_close"]) for r in csv.DictReader(open(D / "vix_daily.csv"))}
 s = {r["date"]: float(r["close"]) for r in csv.DictReader(open(D / ({"SSO": "sso_long.csv", "UPRO": "upro_long.csv"}[sym])))}
 days = sorted(set(v) & set(s))

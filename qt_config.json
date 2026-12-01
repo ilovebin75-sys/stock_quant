@@ -1060,7 +1060,7 @@
           30
         ],
         "tier_budget_krw": 1000000,
-        "exit_vix": 15,
+        "exit_vix": "15",
         "fx_krw_per_usd": "1450",
         "buy_multiplier": "1.03",
         "exit_sell_multiplier": "0.97",
@@ -1087,7 +1087,7 @@
           30
         ],
         "tier_budget_krw": 1000000,
-        "exit_vix": 15,
+        "exit_vix": "15",
         "fx_krw_per_usd": "1450",
         "buy_multiplier": "1.03",
         "exit_sell_multiplier": "0.97",
@@ -1131,6 +1131,33 @@
       "initial_position": {
         "shares": 137,
         "avg_cost": "47.8801"
+      },
+      "params": {
+        "b_start_ny": "09:45",
+        "a_start_ny": "15:30",
+        "a_end_ny": "15:50",
+        "a_ref_multiplier": "1.10",
+        "b_below_avg_usd": "1.00",
+        "tp_multiplier": "1.30",
+        "order_budget_krw": "250000",
+        "fx_krw_per_usd": "1400"
+      },
+      "sell_enabled": true,
+      "auto_rebase_manual_sell": true,
+      "auto_rebase_manual_buy": true,
+      "cycle_start_date": "2026-11-27"
+    },
+    "ant_qld": {
+      "enabled": true,
+      "symbol": "ANT",
+      "exchange": "NASDAQ",
+      "cycle_len": 20,
+      "avg_cost_field": "frgn_stk_book_uv",
+      "max_order_notional_usd": "400",
+      "history_start": "20261130",
+      "initial_position": {
+        "shares": 11,
+        "avg_cost": "97.1345"
       },
       "params": {
         "b_start_ny": "09:45",
