@@ -50,3 +50,10 @@ qld_optimization/
 *.sqlite3-wal
 qqqm_live_integration/state/
 qqqm_live_integration/backups/
+
+# 설정/토큰/백업은 저장소에 올리지 않음
+qt_config.json
+qt_config_k2.json
+qt_config*.json.bak*
+qt_config.before_*.json
+qt/state/
