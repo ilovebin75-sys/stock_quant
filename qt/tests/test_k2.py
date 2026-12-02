@@ -833,3 +833,32 @@ class ReconcileCancelQtyTest(unittest.TestCase):
             st = SimpleNamespace(strategy_id="qld", symbol="QLD")
             reconcile(db, io, st, {}, datetime(2026, 12, 1, 15, 0, tzinfo=NY))
             self.assertEqual(journal.intents(db, "qld")[0]["state"], "CANCELLED")
+
+
+class OrderSummaryTest(unittest.TestCase):
+    """[2026-12-02] 아침 리포트 맨 앞 주문 점검표: 전략별 매수·매도 체결/미체결 건수 + 미체결 사유 + 멈춤 기록."""
+    def test_table(self):
+        import json
+        from qt.order_summary import build, classify
+        cfg = json.load(open(ROOT / "qt_config_k2.json"))
+        def it(sid, sym, slot, side, qty, no, state="ACKED"):
+            return {"strategy_id": sid, "symbol": sym, "trading_day": "20261201", "slot": slot, "side": side, "qty": qty,
+                    "limit_price": "1", "broker_order_no": no, "state": state, "filled_qty": 0}
+        intents = [it("qld", "QLD", "B", "BUY", 5, "000039105"), it("qld", "QLD", "S", "SELL", 12, "000031267"),
+                   it("tsla_pro", "TSLA", "A", "BUY", 1, "000063563"), it("nq60_amzn", "AMZN", "E", "BUY", 1, "000064001"),
+                   it("tqqq_qld", "TQQQ", "A", "BUY", 8, None, "REJECTED")]
+        hist = [{"ord_dt": "20261201", "ord_no": "000039105", "stk_cd": "QLD", "ord_qty": "5", "cntr_qty": "0", "cncl_qty": "5"},
+                {"ord_dt": "20261201", "ord_no": "000031267", "stk_cd": "QLD", "ord_qty": "12", "cntr_qty": "0", "cncl_qty": "0"},
+                {"ord_dt": "20261201", "ord_no": "000063563", "stk_cd": "TSLA", "ord_qty": "1", "cntr_qty": "1"},
+                {"ord_dt": "20261201", "ord_no": "000064001", "stk_cd": "AMZN", "ord_qty": "1", "cntr_qty": "1"},
+                {"ord_dt": "20261201", "ord_no": "000067824", "stk_cd": "QLD", "ord_qty": "5", "cntr_qty": "0"}]
+        txt = build(cfg, intents, hist, "20261201", {"qld": {"OPEN_ORDER_COUNT_MISMATCH": 3}})
+        self.assertIn("| qld | QLD | B,S | 0 | 0 | 1 | 1 | 1 | ⚠", txt)               # B 취소·익절 소멸, 앱 주문 1건, 멈춤 기록 -> ⚠
+        self.assertIn("| tqqq_qld | TQQQ | A | 0 | 0 | 1 | 0 |  | ⚠", txt)          # 키움 거절 -> ⚠
+        self.assertIn("| tsla_pro | TSLA | A | 1 | 0 | 0 | 0 |  |\n", txt)        # 정상 -> 표시 없음
+        self.assertIn("| pltr_pro | PLTR | 없음 | 0 | 0 | 0 | 0 |", txt)
+        self.assertIn("| nq60_amzn | AMZN | E | 1 | 0 | 0 | 0 |", txt)
+        self.assertIn("| NQ60 소계 | - | 1건 | 1 | 0 | 0 | 0 |", txt); self.assertIn("| 합계 | | 5건 | 2 | 0 | 2 | 1 | 1 |", txt)
+        self.assertIn("키움 거절", txt); self.assertIn("취소됨", txt); self.assertIn("가격 미도달", txt)
+        self.assertIn("qld: OPEN_ORDER_COUNT_MISMATCH (3회)", txt)
+        self.assertEqual(classify(intents[2], hist[2])[0], "체결")
