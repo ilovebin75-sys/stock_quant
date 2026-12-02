@@ -7,7 +7,7 @@ from qt.tests.test_core import Base, FakeIO, FakeSession, FakeTransport, at, sc
 
 class SpxlQldTests(Base):
     def go(self, shares, ask, **p):
-        s = {**sc(shares, **p), "symbol": "SOXL", "cycle_len": 20}
+        s = {**sc(shares, first_entry_macd_gate=False, **p), "symbol": "SOXL", "cycle_len": 20}
         if shares:
             s["initial_position"] = {"shares": shares, "avg_cost": "120.00"}
         st = load_strategy("soxl_qld", s)
