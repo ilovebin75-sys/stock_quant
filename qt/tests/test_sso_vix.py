@@ -227,3 +227,17 @@ class Feed(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class ExitVixStringTests(unittest.TestCase):
+    def test_string_exit_vix_accepted(self):
+        from qt.strategies import load_strategy
+        from qt.core.common import Blocked
+        base = {"symbol": "SSO", "params": {"tiers": [20, 25, 30]}}
+        for raw, ok in (("15", True), (" 15 ", True), (15, True), ("abc", False), ("3", False), ("20", False)):
+            st = load_strategy("sso_vix", {**base, "params": {"tiers": [20, 25, 30], "exit_vix": raw}})
+            if ok:
+                self.assertEqual(st.exit_vix(), 15.0)
+            else:
+                with self.assertRaises(Blocked):
+                    st.exit_vix()

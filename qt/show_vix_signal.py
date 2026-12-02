@@ -18,7 +18,7 @@ for name, url, parse in (("Yahoo 1분봉", vixfeed.YAHOO_QUOTE_URL, vixfeed.pars
 cfgp = Path.home() / "stock_quant" / "qt_config.json"
 cfg = json.loads(cfgp.read_text()) if cfgp.is_file() else {}
 p = (cfg.get("strategies", {}).get("sso_vix") or {}).get("params", {})
-tiers, ex = p.get("tiers", [20, 25, 30]), p.get("exit_vix", 15)
+tiers, ex = p.get("tiers", [20, 25, 30]), float(p.get("exit_vix", 15))      # 설정값이 문자열("15")이어도 비교되게
 rows = vixfeed.load_vix((cfg.get("global") or {}).get("vix_cache") or "~/stock_quant/qt/state/vix_cache.csv")
 print("최근 VIX 종가:", ", ".join(f"{d} {v:.2f}" for d, v in rows[-6:]))
 d, v = rows[-1]

@@ -52,7 +52,7 @@ def compute_trend(rows, today, min_bars=90, max_stale_days=5):
     - 오늘(진행 중) 봉은 제외하고 완결된 봉만 사용
     - 봉이 min_bars 개 미만이거나, 마지막 완결 봉이 max_stale_days 일보다 오래됐거나, 형식이 이상하면 None (= 매도 보류)
     """
-    bars, hl = {}, {}
+    bars, hl, lows = {}, {}, {}
     for r in rows or []:
         try:
             d = datetime.strptime(str(r["dt"]).strip(), "%Y%m%d").date()
@@ -64,6 +64,12 @@ def compute_trend(rows, today, min_bars=90, max_stale_days=5):
         if d >= today:
             continue
         bars[d] = c
+        try:                                                    # [2026-12-02] 저가만 따로 (손절가 계산용, 고가가 없어도 저가는 보관)
+            lw = Decimal(str(r["low_pric"]).replace(",", "").strip().lstrip("+-"))
+            if 0 < lw <= c:
+                lows[d.strftime("%Y%m%d")] = lw
+        except Exception:
+            pass
         try:                                                    # 고가/저가 (일목균형표 등). 없거나 이상하면 hlc 만 비운다
             h = Decimal(str(r["high_pric"]).replace(",", "").strip().lstrip("+-"))
             lo = Decimal(str(r["low_pric"]).replace(",", "").strip().lstrip("+-"))
@@ -80,6 +86,7 @@ def compute_trend(rows, today, min_bars=90, max_stale_days=5):
     return {"previous_close": closes[-1], "ema20": ema(closes, 20), "ema60": ema(closes, 60),
             "rsi14": rsi_wilder(closes, 14), "sma200": (sum(closes[-200:]) / 200 if len(closes) >= 200 else None), "bars": len(closes), "last_date": days[-1].isoformat(),
             "macd": None if mc is None else mc[0], "macd_signal": None if mc is None else mc[1],   # MACD(12,26,9) 직전 종가 기준
+            "lows": lows,                                       # {YYYYMMDD: 저가} 완결 봉 (저가가 정상인 봉만)
             "closes": [(d.strftime("%Y%m%d"), bars[d]) for d in days],   # 완결 봉 전체(오래된 순). MACD 처럼 시계열이 필요한 전략용
             # (날짜, 고가, 저가, 종가) 완결 봉 전체. 한 봉이라도 고가/저가가 없으면 None (일목균형표 전략은 주문 보류)
             "hlc": ([(d.strftime("%Y%m%d"), hl[d][0], hl[d][1], bars[d]) for d in days]

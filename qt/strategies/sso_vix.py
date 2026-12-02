@@ -50,6 +50,11 @@ class Strategy(BaseStrategy):
 
     def exit_vix(self):
         v = self._p("exit_vix", 15)
+        if isinstance(v, str):                       # set_param 이 값을 문자열로 저장하므로 숫자 문자열은 허용 ("15" -> 15)
+            try:
+                v = float(v.strip())
+            except ValueError:
+                raise Blocked("EXIT_VIX_INVALID")
         if isinstance(v, bool) or not isinstance(v, (int, float)) or not 5 <= v < self.tiers()[0]:
             raise Blocked("EXIT_VIX_INVALID")
         return float(v)
