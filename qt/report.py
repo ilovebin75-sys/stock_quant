@@ -359,11 +359,23 @@ def render_all(config_path, strategy="all", days=7):
     cfg = json.loads(Path(config_path).expanduser().read_text())
     ids = enabled_ids(cfg) if strategy == "all" else [strategy]
     parts = []
+    if strategy == "all" and cfg.get("global", {}).get("report_order_summary") is True:   # [2026-12-02] 맨 앞: 전날 주문 점검표
+        try:
+            from .order_summary import render as order_summary
+            parts.append(order_summary(config_path))
+        except Exception as exc:
+            parts.append(f"=== 주문 점검표 생성 실패 ({type(exc).__name__}: {str(exc)[:120]}) ⚠ ===")
     for i, sid in enumerate(ids):
         try:
             parts.append(render(config_path, sid, days, include_arm=(i == 0)))
         except Exception as exc:
             parts.append(f"=== {sid} 리포트 생성 실패 ({type(exc).__name__}) ===")
+    if strategy == "all":                                     # 맨 앞: 전략별 체결/미체결 요약표 (실패해도 본문은 그대로)
+        try:
+            from .morning_table import section as _tbl
+            parts.insert(0, _tbl(config_path))
+        except Exception:
+            pass
     if strategy == "all":                                     # 켜진 전체 종목의 일목균형표(구름대) 현황 (실패해도 본문은 그대로)
         try:
             from .ichimoku_view import section

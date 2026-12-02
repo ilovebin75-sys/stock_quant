@@ -1,0 +1,50 @@
+import unittest
+from datetime import date
+from qt import morning_table as m
+
+
+class T(unittest.TestCase):
+    def test_fill_kind(self):
+        self.assertEqual(m.fill_kind(3, 0, "ACKED", {"ord_qty": "3", "cntr_qty": "3"}), "filled")
+        self.assertEqual(m.fill_kind(3, 0, "ACKED", {"ord_qty": "3", "cntr_qty": "1"}), "partial")
+        self.assertEqual(m.fill_kind(3, 0, "CANCELLED", {"ord_qty": "3", "cntr_qty": "0"}), "open")
+        self.assertEqual(m.fill_kind(3, 3, "FILLED", None), "filled")
+        self.assertEqual(m.fill_kind(3, 0, "REJECTED", None), "unsent")
+
+    def test_tally_and_render(self):
+        items = [
+            dict(day="20261201", side="BUY", state="FILLED", qty=1, kind="filled", desc="A 매수 1주"),
+            dict(day="20261201", side="BUY", state="CANCELLED", qty=3, kind="open", desc="B 매수 3주 LIMIT @ 46.93"),
+            dict(day="20261130", side="SELL", state="ACKED", qty=28, kind="open", desc="S 매도 28주 LIMIT @ 191.54"),
+            dict(day="20261201", side="SELL", state="REJECTED", qty=1, kind="unsent", desc="x"),
+        ]
+        t = m.tally(items, "20261201")
+        self.assertEqual((t["bf"], t["bo"], t["sf"], t["so"], t["carry_s"], t["unsent"]), (1, 1, 0, 0, 1, 1))
+        txt = m.render_table("20261201", [("tqqq_qld", t, 1)])
+        self.assertIn("tqqq_qld", txt)
+        self.assertIn("합계", txt)
+        self.assertIn("건너뜀 1", txt)
+        self.assertIn("이월 매수0/매도1", txt)
+        self.assertIn("B 매수 3주", txt)
+
+    def test_nq30_items_dedupe_and_skip(self):
+        rows = [
+            {"key": "2026-11-30:MU:B2", "ticker": "MU", "side": "BUY", "qty": 4, "price": 733.92, "state": "RESERVED", "ny_day": "2026-11-30"},
+            {"key": "2026-11-30:MU:B2", "ticker": "MU", "side": "BUY", "qty": 4, "price": 733.92, "state": "ACKED", "ord_no": "71564", "ny_day": "2026-11-30", "order_type": "loc"},
+        ]
+        its = m.nq30_items(rows, {"71564": {"ord_qty": "4", "cntr_qty": "4"}})
+        self.assertEqual(len(its), 1)
+        self.assertEqual(its[0]["kind"], "filled")
+        self.assertEqual(its[0]["day"], "20261130")
+
+    def test_ref_day(self):
+        from datetime import datetime
+        from qt.core.common import NY
+        class S:
+            def last_session_on_or_before(self, d): return d
+        self.assertEqual(m.ref_trading_day(datetime(2026, 12, 2, 7, 0, tzinfo=NY), S()), date(2026, 12, 1))
+        self.assertEqual(m.ref_trading_day(datetime(2026, 12, 2, 16, 30, tzinfo=NY), S()), date(2026, 12, 2))
+
+
+if __name__ == "__main__":
+    unittest.main()
