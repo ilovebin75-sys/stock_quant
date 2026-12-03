@@ -87,10 +87,29 @@ def sent_text(t):
     return f"{n}건"
 
 
+SKIP_LABELS = {
+    "SKIPPED_INSUFFICIENT_ORDERABLE_CASH": "현금부족",
+    "SKIPPED_BUDGET_BELOW_ONE_SHARE": "예산으로 1주 미만",
+    "SKIPPED_OVER_NOTIONAL_CAP": "1건 한도초과",
+    "SKIPPED_PRICE_ABOVE_QUOTE_PREMIUM": "호가 괴리",
+    "SKIPPED_OVER_TOTAL_INVESTED_CAP": "총매입 한도초과",
+}
+
+
+def skip_text(skips):
+    """skips: 건수(int) 또는 {사유코드: 건수}. 사유가 있으면 '건너뜀 2(현금부족 2)' 형태."""
+    if not skips:
+        return ""
+    if isinstance(skips, dict):
+        parts = [f"{SKIP_LABELS.get(k, str(k).replace('SKIPPED_', ''))} {n}" for k, n in sorted(skips.items())]
+        return f"건너뜀 {sum(skips.values())}({', '.join(parts)})"
+    return f"건너뜀 {skips}"
+
+
 def note_text(t, skips):
     bits = []
     if skips:
-        bits.append(f"건너뜀 {skips}")
+        bits.append(skip_text(skips))
     if t["unsent"]:
         bits.append(f"전송거절 {t['unsent']}")
     if t["unknown"]:
@@ -189,8 +208,14 @@ def build(config_path, io_factory=None, now_ny=None, sessions=None, nq30_path=NQ
             rows = journal.intents(db, sid)
             hist = io.orders(st) if io else []
             t = tally(qt_items(rows, hist), ref_day)
-            skips = len({(k["trading_day"], k["slot"]) for k in journal.recent_skips(db, sid, ref_day)
-                         if k["trading_day"] == ref_day} - {(i["trading_day"], i["slot"]) for i in rows})
+            sent = {(i["trading_day"], i["slot"]) for i in rows}
+            skips = {}
+            seen = set()
+            for k in journal.recent_skips(db, sid, ref_day):
+                key = (k["trading_day"], k["slot"])
+                if k["trading_day"] == ref_day and key not in sent and key not in seen:
+                    seen.add(key)
+                    skips[k["reason"]] = skips.get(k["reason"], 0) + 1
             out_rows.append((sid, t, skips))
         except Exception as exc:
             import sys
@@ -213,7 +238,13 @@ def build(config_path, io_factory=None, now_ny=None, sessions=None, nq30_path=NQ
             out_rows.append(("nq30", nt, 0))
         except Exception:
             out_rows.append(("nq30(조회실패)", tally([], ref_day), 0))
-    return render_table(ref_day, out_rows)
+    text = render_table(ref_day, out_rows)
+    try:                                                              # [2026-12-04] 정리 루틴 한 줄
+        from .core import sweep
+        text += "\n  " + sweep.summary_line(db, now_ny)
+    except Exception:
+        pass
+    return text
 
 
 def section(config_path):

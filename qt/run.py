@@ -58,6 +58,24 @@ def main(argv=None):
         transport = CliTransport(io.exe, io.profile, gl.get("order_cli_verified") is True,
                                  sell_verified=gl.get("sell_cli_verified") is True,
                                  cancel_verified=gl.get("cancel_cli_verified") is True)
+        if a.live and a.strategy == "all":                               # [2026-12-04] 정리 루틴: 지난 접수/접수불명 주문 자동 정리 (주문은 내지 않음)
+            try:
+                from .core import sweep
+                res, fresh = sweep.run_and_log(gl.get("journal_path", "~/stock_quant/qt/state/journal.sqlite3"), io, now)
+                if res["actions"] or fresh:
+                    reports.append({"strategy": "_sweep", "status": "OK", "actions": [x["text"] for x in res["actions"]],
+                                    "warnings": [x["text"] for x in fresh], "backup": res["backup"], "broker_orders_sent": 0})
+                if fresh:
+                    try:
+                        from . import notify_telegram as tg
+                        cfg_tg = tg.load_tg_cfg()
+                        if cfg_tg:
+                            tg.send(cfg_tg, "⚠ 정리 루틴 경고 (bin)\n" + "\n".join(x["text"] for x in fresh))
+                    except Exception:
+                        pass
+            except Exception as exc:                                       # 정리 실패가 매매를 막지 않는다
+                reports.append({"strategy": "_sweep", "status": "NO_ACTION", "reason": f"SWEEP_FAILED_{type(exc).__name__}: {exc}",
+                                "broker_orders_sent": 0})
         for sid in ids:
             sc = cfg["strategies"][sid]
             st = load_strategy(sid, sc)
