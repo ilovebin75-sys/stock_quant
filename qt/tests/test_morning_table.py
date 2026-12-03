@@ -48,3 +48,18 @@ class T(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class SkipReasonTests(unittest.TestCase):
+    def test_skip_reason_cash(self):
+        from qt import morning_table as m
+        t = m.tally([], "20261202")
+        self.assertIn("건너뜀 2(현금부족 2)", m.note_text(t, {"SKIPPED_INSUFFICIENT_ORDERABLE_CASH": 2}))
+        self.assertIn("건너뜀 1", m.note_text(t, 1))
+
+    def test_skip_reason_mixed(self):
+        from qt import morning_table as m
+        t = m.tally([], "20261202")
+        txt = m.note_text(t, {"SKIPPED_INSUFFICIENT_ORDERABLE_CASH": 1, "SKIPPED_OVER_NOTIONAL_CAP": 1})
+        self.assertIn("건너뜀 2(", txt)
+        self.assertIn("현금부족 1", txt)
