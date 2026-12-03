@@ -70,7 +70,8 @@ def main(argv=None):
                         from . import notify_telegram as tg
                         cfg_tg = tg.load_tg_cfg()
                         if cfg_tg:
-                            tg.send(cfg_tg, "⚠ 정리 루틴 경고 (bin)\n" + "\n".join(x["text"] for x in fresh))
+                            from .mail_report import account_label           # [2026-12-04] 계좌 이름 (bin계좌 / k2계좌)
+                            tg.send(cfg_tg, f"⚠ 정리 루틴 경고 ({account_label(a.config)})\n" + "\n".join(x["text"] for x in fresh))
                     except Exception:
                         pass
             except Exception as exc:                                       # 정리 실패가 매매를 막지 않는다
