@@ -155,7 +155,7 @@ class SchdQldNoexitTest(unittest.TestCase):
 
     def test_config(self):
         cfg, st = self._st()
-        self.assertFalse(cfg["enabled"])
+        self.assertTrue(cfg["enabled"]) ; self.assertIsNot(cfg.get("dry_run"), True)   # 2026-12-05 실매매 켬
         self.assertEqual((st.label, st.symbol, st.cycle_len), ("SCHD_QLD_NOEXIT", "SCHD", 20))
         self.assertEqual((cfg["params"]["order_budget_krw"], cfg["params"]["tp_multiplier"], cfg["params"]["macd_gate"]), ("300000", "1.30", True))
         self.assertIs(cfg["params"]["exit_enabled"], False)                  # 2026-12-05 전량 청산 없음
