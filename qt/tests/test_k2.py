@@ -158,6 +158,7 @@ class SchdQldNewTest(unittest.TestCase):
         self.assertFalse(cfg["enabled"])
         self.assertEqual((st.label, st.symbol, st.cycle_len), ("SCHD_QLD_NEW", "SCHD", 20))
         self.assertEqual((cfg["params"]["order_budget_krw"], cfg["params"]["tp_multiplier"], cfg["params"]["macd_gate"]), ("300000", "1.30", True))
+        self.assertIs(cfg["params"]["exit_enabled"], False)                  # 2026-12-05 전량 청산 없음
 
     def test_golden_buys_a_and_b(self):
         from decimal import Decimal as D
@@ -174,6 +175,15 @@ class SchdQldNewTest(unittest.TestCase):
         self.assertEqual([x.slot for x in st.plan_orders(self._ctx(None, None))], ["S"])
         self.assertEqual(st.plan_orders(self._ctx("0.3", "0.5", shares=0, day=1)), [])       # 첫 매수도 골든크로스까지 대기
         self.assertEqual([x.slot for x in st.plan_orders(self._ctx("0.5", "0.3", shares=0, day=1))], ["A"])
+
+    def test_no_exit(self):
+        from datetime import datetime, timedelta
+        from decimal import Decimal as D
+        _, st = self._st()
+        up = [((datetime(2026, 8, 1) + timedelta(days=i)).strftime("%Y%m%d"), D(20 + i * D("0.1"))) for i in range(100)]
+        c = self._ctx("0.5", "0.3", h=15, m=36); c.trend = {**c.trend, "closes": up}   # 상승추세인데 현재가<EMA20 -> qld 면 청산
+        self.assertFalse(st.wants_cancel_all(c))
+        self.assertNotIn("X", [x.slot for x in st.plan_orders(c)])
 
     def test_wants_trend_for_gate(self):
         _, st = self._st()
