@@ -1,5 +1,6 @@
 """공통 실행 엔진 (종목 무관): 사전점검 -> 전략 계획 -> 안전검사 -> 예약 -> 1회 전송 -> ACK 분류 -> 대사."""
 import json
+from dataclasses import replace
 import time as _time
 from datetime import datetime, timezone
 from decimal import Decimal, ROUND_HALF_UP
@@ -434,6 +435,37 @@ def cancel_open_orders(strategy, sc, db, io, transport, mine_open, snap, report,
     return "RERUN"
 
 
+def lowest_open_sell(strategy, db, today, hist, snap, plans, existing, live, sc):
+    """같은 종목에 걸려 있거나 이번 실행에서 나갈 매도 주문 중 가장 낮은 가격 (없으면 None).
+    키움은 같은 종목의 미체결 매도보다 높거나 같은 매수를 '자전거래'로 보고 거절한다 ([2000], 2026-12-03/04 ant_qld A).
+    출처: ① 저널의 오늘 접수 매도(전 전략) ② 키움 미체결 매도(앱에서 낸 주문 포함) ③ 이번 실행에서 나갈 매도 계획."""
+    prices = []
+    for it in journal.intents(db):
+        if (it["symbol"] == strategy.symbol and it["side"] == "SELL" and it["state"] in ("ACKED", "PARTIAL")
+                and it["trading_day"] == today and it["qty"] - it["filled_qty"] > 0):
+            try:
+                prices.append(dec(it["limit_price"], "P"))
+            except Exception:
+                pass
+    nos = getattr(snap, "open_order_nos", None)
+    if nos is not None:
+        open_nos = {str(n).strip() for n in nos}
+        for r in hist or []:
+            if str(r.get("slby_tp_nm", "")).strip() != "매도" or str(r.get("ord_no", "")).strip() not in open_nos:
+                continue
+            try:
+                remain = int(Decimal(str(r.get("ord_remnq", "") or (int(Decimal(str(r.get("ord_qty", "0")))) - int(Decimal(str(r.get("cntr_qty", "0"))))))))
+                if remain > 0:
+                    prices.append(dec(r.get("ord_uv"), "P"))
+            except Exception:
+                pass
+    for pl in plans:
+        if pl.side == "SELL" and pl.slot not in existing and not (live and not sc.get("sell_enabled")):
+            prices.append(pl.price)
+    prices = [x for x in prices if x and x > 0]
+    return min(prices) if prices else None
+
+
 def _sent_after(it, t0):
     """주문이 t0(이 전략의 잔고·주문가능액 조회 시작 시각) 이후에 전송됐는가. 그 이전에 전송된 접수 주문은 이미 키움 주문가능액에 반영돼 있다.
     전송 시각이 없거나 읽을 수 없으면 조회 전 주문으로 본다 (키움이 잔고 부족이면 거절하므로 무해)."""
@@ -575,9 +607,17 @@ def run_strategy(strategy, sc, g, db, sessions, io, now, *, live=False, transpor
                            if it["state"] in ("ACKED", "PARTIAL") and it["side"] == "BUY"), Decimal("0"))
     buffer_ok = (s["close"] - ny).total_seconds() > int(g.get("close_buffer_min", 5)) * 60
 
-    for plan in strategy.plan_orders(ctx):
+    plans = list(strategy.plan_orders(ctx))
+    sell_floor = lowest_open_sell(strategy, db, today, hist, snap, plans, existing, live, sc)
+    for plan in plans:
         if plan.slot in existing:
             continue
+        if plan.side == "BUY" and sell_floor is not None and plan.price >= sell_floor:
+            newp = sell_floor - CENT                                    # 자전거래 회피: 같은 종목 미체결 매도보다 낮게 (LOC 는 종가가 그 아래면 똑같이 체결)
+            if newp > 0:
+                note = f"{plan.note} [자전거래 회피: 매수가 {plan.price}->{newp}, 같은 종목 최저 매도 {sell_floor}]".strip()
+                report.setdefault("notes", []).append(f"{plan.slot} 매수가 {plan.price} -> {newp} (같은 종목 최저 매도 {sell_floor} 보다 낮춤, 자전거래 회피)")
+                plan = replace(plan, price=newp, note=note)
         if plan.side == "SELL" and live and not sc.get("sell_enabled"):
             report["signals"].append({"slot": plan.slot, "qty": plan.qty, "type": plan.order_type,
                                       "price": str(plan.price), "transmit": "NOT_SENT_SELL_DISABLED_IN_CONFIG"})

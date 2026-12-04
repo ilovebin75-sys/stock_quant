@@ -122,7 +122,8 @@ class SpxlTests(Base):
         s = tsc(shares=8, avg="100.00")
         d2, _ = self.go(s, self.tio(qty=8), at(15, 35), n=2)
         slots = self.slots(d2)
-        self.assertEqual((slots["A"]["type"], slots["A"]["price"], slots["A"]["qty"]), ("LOC", "115.00", 8))
+        # A 는 ask x 1.15 = 115.00 이지만 같은 실행에 나가는 S(100 x 1.12 = 112.00)보다 높아 키움이 자전거래로 거절하므로 엔진이 S-0.01 = 111.99 로 낮춘다 (2026-12-05)
+        self.assertEqual((slots["A"]["type"], slots["A"]["price"], slots["A"]["qty"]), ("LOC", "111.99", 8))
         self.assertEqual((slots["B"]["type"], slots["B"]["price"], slots["B"]["qty"]), ("LIMIT", "99.00", 8))
         self.assertEqual(set(slots) - {"S"}, {"A", "B"})                                 # 하루 최대 매수 2건
         early, _ = self.go(s, self.tio(qty=8), at(9, 40), n=2)

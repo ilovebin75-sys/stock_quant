@@ -376,6 +376,67 @@ class NewTickerTests(Base):
         self.assertFalse(_sent_after({"sent_utc": None}, t0))
         self.assertFalse(_sent_after({"sent_utc": "garbage"}, t0))
 
+    # ---- 자전거래 회피: 같은 종목 미체결 매도보다 높거나 같은 매수는 키움이 거절한다 ([2000]) -> 엔진이 매수가를 매도가 -0.01 로 낮춘다 ----
+    def _open_sell(self, price, strategy_id="other", slot="S", state="ACKED"):
+        journal.initialize(self.db)
+        plan = OrderPlan(slot, "SELL", 1, "LIMIT", Decimal(price))
+        key = journal.reserve(self.db, strategy_id=strategy_id, symbol="QQQM", trading_day=DAY, plan=plan)
+        journal.set_state(self.db, key, state, broker_order_no="000088801")
+
+    def _sent(self, tr):
+        return {c["slot"]: c["price"] for c in tr.calls}
+
+    def test_buy_lowered_below_open_sell_in_journal(self):
+        self._open_sell("300.00")                                          # A 는 ask 282.40 x 1.10 = 310.64 > 300.00
+        tr = FakeTransport()
+        rep = self.run_(tr=tr, now=at(15, 35))
+        self.assertEqual(self._sent(tr)["A"], "299.99")
+        self.assertTrue(any("자전거래 회피" in n for n in rep.get("notes", [])))
+
+    def test_buy_unchanged_when_sell_is_higher(self):
+        self._open_sell("400.00")
+        tr = FakeTransport()
+        self.run_(tr=tr, now=at(15, 35))
+        self.assertEqual(self._sent(tr)["A"], "310.64")
+
+    def test_buy_already_below_sell_is_unchanged_like_k2(self):
+        self._open_sell("310.65")                                          # K2 가 이미 S-0.01 로 낮춘 A(310.64)와 겹쳐도 결과 동일
+        tr = FakeTransport()
+        rep = self.run_(tr=tr, now=at(15, 35))
+        self.assertEqual(self._sent(tr)["A"], "310.64")
+        self.assertFalse(any("자전거래 회피" in n for n in rep.get("notes", [])))
+
+    def test_cancelled_or_old_sell_is_ignored(self):
+        self._open_sell("300.00", state="CANCELLED")
+        tr = FakeTransport()
+        self.run_(tr=tr, now=at(15, 35))
+        self.assertEqual(self._sent(tr)["A"], "310.64")
+
+    def test_kiwoom_open_sell_from_app_lowers_buy(self):
+        io = FakeIO()
+        orig = io.snapshot
+
+        def snap(strategy, sc_):
+            sn = orig(strategy, sc_)
+            sn.open_order_nos = ("000123456",)
+            return sn
+        io.snapshot = snap
+        io.rows = [{"ord_dt": DAY, "ord_no": "000123456", "stk_cd": "QQQM", "slby_tp_nm": "매도", "ord_qty": "1", "cntr_qty": "0",
+                    "ord_remnq": "1", "cncl_qty": "0", "ord_uv": "305.00"}]
+        tr = FakeTransport()
+        self.run_(tr=tr, io=io, now=at(15, 35))
+        self.assertEqual(self._sent(tr)["A"], "304.99")                    # 앱에서 낸 매도 기준
+
+    def test_lowest_open_sell_includes_plans_of_this_run(self):
+        from qt.core.engine import lowest_open_sell
+        plans = [OrderPlan("S", "SELL", 1, "LIMIT", Decimal("250.00")), OrderPlan("A", "BUY", 1, "LOC", Decimal("310.64"))]
+        st = qqqm()
+        journal.initialize(self.db)
+        snap = FakeIO().snapshot(st, sc())
+        self.assertEqual(lowest_open_sell(st, self.db, DAY, [], snap, plans, set(), True, {"sell_enabled": True}), Decimal("250.00"))
+        self.assertIsNone(lowest_open_sell(st, self.db, DAY, [], snap, plans, {"S"}, True, {"sell_enabled": True}))   # 이미 나간 슬롯
+        self.assertIsNone(lowest_open_sell(st, self.db, DAY, [], snap, plans, set(), True, {"sell_enabled": False}))  # 매도 꺼짐이면 안 나감
+
     def test_duplicate_symbol_rejected(self):
         with self.assertRaises(Blocked):
             validate_config({"strategies": {"a": sc(), "b": sc()}})
