@@ -352,12 +352,29 @@ class NewTickerTests(Base):
         self.assertEqual(journal.intents(self.db)[0]["symbol"], "TST")
         self.assertEqual(tr.calls[0]["symbol"], "TST")
 
-    def test_cash_is_shared_across_strategies(self):
-        self.run_(tr=FakeTransport(), io=FakeIO(cash="700"))               # QQQM B+A = 586.37 예약
+    def test_cash_not_deducted_twice_across_strategies(self):
+        """같은 실행에서 앞 전략의 A 가 전송된 뒤, 뒷 전략은 snapshot 을 새로 조회하므로 키움 주문가능액에 그 A 가 이미 들어 있다.
+        엔진이 앞 전략의 접수 주문을 다시 빼면 안 된다 (2026-12-05 실측, K2 12/3·12/4 현금부족 재현 방지)."""
+        self.run_(tr=FakeTransport(), io=FakeIO(cash="700"))               # QQQM B+A = 586.37 접수 (키움 700 은 이미 차감 반영한 값)
         st, s = self.tst()
         rep = run_strategy(st, s, G, self.db, FakeSession(), FakeIO(qty=0, ask="151", cash="700"), at(15, 36),
-                           live=True, transport=FakeTransport(), arm_token=ARM)
-        self.assertEqual(rep["orders"][0]["status"], "SKIPPED_INSUFFICIENT_ORDERABLE_CASH")
+                           live=True, transport=FakeTransport(response={"return_code": 0, "ord_no": "000099999"}), arm_token=ARM)
+        self.assertEqual(rep["orders"][0]["status"], "ACKED")              # 700 에서 586 을 또 빼지 않는다
+
+    def test_cash_own_orders_still_deducted_within_run(self):
+        """같은 전략이 한 실행에서 여러 주문을 낼 때는 앞 주문 금액을 cash_left 에서 뺀다 (키움 숫자는 실행 시작 시점 값)."""
+        rep = self.run_(tr=FakeTransport(response={"return_code": 0, "ord_no": "000055555"}), io=FakeIO(cash="400"), now=at(15, 35))
+        sts = [o["status"] for o in rep["orders"]]
+        self.assertIn("SKIPPED_INSUFFICIENT_ORDERABLE_CASH", sts)          # B+A 586 > 400: 하나는 나가고 나머지는 현금 부족
+
+    def test_sent_after_helper(self):
+        from datetime import timezone
+        from qt.core.engine import _sent_after
+        t0 = datetime(2026, 12, 4, 20, 30, tzinfo=timezone.utc)
+        self.assertTrue(_sent_after({"sent_utc": "2026-12-04T20:31:00+00:00"}, t0))
+        self.assertFalse(_sent_after({"sent_utc": "2026-12-04T20:29:00+00:00"}, t0))
+        self.assertFalse(_sent_after({"sent_utc": None}, t0))
+        self.assertFalse(_sent_after({"sent_utc": "garbage"}, t0))
 
     def test_duplicate_symbol_rejected(self):
         with self.assertRaises(Blocked):

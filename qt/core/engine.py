@@ -1,7 +1,7 @@
 """공통 실행 엔진 (종목 무관): 사전점검 -> 전략 계획 -> 안전검사 -> 예약 -> 1회 전송 -> ACK 분류 -> 대사."""
 import json
 import time as _time
-from datetime import datetime
+from datetime import datetime, timezone
 from decimal import Decimal, ROUND_HALF_UP
 
 from . import journal
@@ -434,6 +434,19 @@ def cancel_open_orders(strategy, sc, db, io, transport, mine_open, snap, report,
     return "RERUN"
 
 
+def _sent_after(it, t0):
+    """주문이 t0(이 전략의 잔고·주문가능액 조회 시작 시각) 이후에 전송됐는가. 그 이전에 전송된 접수 주문은 이미 키움 주문가능액에 반영돼 있다.
+    전송 시각이 없거나 읽을 수 없으면 조회 전 주문으로 본다 (키움이 잔고 부족이면 거절하므로 무해)."""
+    t = it.get("sent_utc")
+    if not t:
+        return False
+    try:
+        sent = datetime.fromisoformat(t)
+        return sent.tzinfo is not None and sent >= t0
+    except (ValueError, TypeError):
+        return False
+
+
 def run_strategy(strategy, sc, g, db, sessions, io, now, *, live=False, transport=None, arm_token=None, _after_cancel=False):
     report = {"strategy": strategy.strategy_id, "symbol": strategy.symbol, "live": live,
               "orders": [], "signals": [], "broker_orders_sent": 0}
@@ -468,6 +481,7 @@ def run_strategy(strategy, sc, g, db, sessions, io, now, *, live=False, transpor
             start, s = start2, sessions.info(ny, start2)
             cycle_no, cycle_day = cycle_position(s["n_sessions"], strategy.cycle_len)
         check_unresolved(rows, today)
+        snap_t0 = datetime.now(timezone.utc)                              # 이 시각 이후 전송된 주문만 주문가능액에 아직 안 들어갔다
         snap = io.snapshot(strategy, sc)
         rebase = journal.last_rebase(db, strategy.strategy_id)
         ledger = ledger_position(strategy, rows, rebase)
@@ -550,9 +564,12 @@ def run_strategy(strategy, sc, g, db, sessions, io, now, *, live=False, transpor
                 r["broker_orders_sent"] = r.get("broker_orders_sent", 0) + report["broker_orders_sent"]
                 r["notes"] = report.get("notes", []) + r.get("notes", [])
                 return r
+    # 키움 주문가능액(fc_ord_alowa)은 접수된 매수(지정가·LOC 모두)를 이미 차감해서 돌려준다 (2026-12-05 실측: A 5건 $892 -> 주문가능액 $897 감소).
+    # 전략마다 snapshot 을 새로 조회하므로 앞 전략이 낸 주문도 이미 그 숫자에 들어 있다 -> 접수된 열린 매수를 또 빼면 이중 차감.
+    # 조회 시작(snap_t0) 이후에 전송된 매수만 예약으로 뺀다 (보통 0). 같은 전략이 이번 실행에서 내는 주문은 아래 cash_left -= 로 차감한다.
     reserved = sum((dec(it["limit_price"], "P") * (it["qty"] - it["filled_qty"])
-                    for it in journal.intents(db)                       # 계좌 현금은 전략 공통: 모든 전략의 열린 매수 합산
-                    if it["state"] in ("ACKED", "PARTIAL") and it["side"] == "BUY"), Decimal("0"))
+                    for it in journal.intents(db)
+                    if it["state"] in ("ACKED", "PARTIAL") and it["side"] == "BUY" and _sent_after(it, snap_t0)), Decimal("0"))
     cash_left = snap.cash_orderable - reserved
     pending_buy_usd = sum((dec(it["limit_price"], "P") * (it["qty"] - it["filled_qty"]) for it in rows
                            if it["state"] in ("ACKED", "PARTIAL") and it["side"] == "BUY"), Decimal("0"))
