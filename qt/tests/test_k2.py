@@ -126,7 +126,7 @@ class ConfigSeparationTest(unittest.TestCase):
 
     def test_k2_strategies_point_to_k2_folder(self):
         cfg = json.loads((ROOT / "qt_config_k2.json").read_text())
-        self.assertEqual(sorted(k for k, v in cfg["strategies"].items() if not v.get("group")), ["amd_pro", "amdd_pro", "amzd_pro", "amzn_pro", "avgo_pro", "avs_pro", "dspc_pro", "meta_pro", "metd_pro", "mu_pro", "mud_pro", "nflx_pro", "nfxs_pro", "nvda_pro", "nvdd_pro", "orcl_pro", "orcs_pro", "pltd_pro", "pltr_pro", "psq_pro", "qld", "qqqm_pro", "schd_qld_new", "spcx_pro", "spcx_qld", "sso_qld", "tqqq", "tqqq_qld", "tsla_pro", "tsls_pro", "upro_qld"])
+        self.assertEqual(sorted(k for k, v in cfg["strategies"].items() if not v.get("group")), ["amd_pro", "amdd_pro", "amzd_pro", "amzn_pro", "avgo_pro", "avs_pro", "dspc_pro", "meta_pro", "metd_pro", "mu_pro", "mud_pro", "nflx_pro", "nfxs_pro", "nvda_pro", "nvdd_pro", "orcl_pro", "orcs_pro", "pltd_pro", "pltr_pro", "psq_pro", "qld", "qqqm_pro", "schd_qld_noexit", "spcx_pro", "spcx_qld", "sso_qld", "tqqq", "tqqq_qld", "tsla_pro", "tsls_pro", "upro_qld"])
         for sid, sc in cfg["strategies"].items():
             self.assertEqual(sc["module"], "k2.nq60" if sc.get("group") == "nq60" else "k2." + sid)
             load_strategy(sid, sc)
@@ -136,8 +136,8 @@ class ConfigSeparationTest(unittest.TestCase):
         self.assertTrue(all(cfg["strategies"][k].get("dry_run") is False for k in nq))  # 2026-12-01 실매매 전환
 
 
-class SchdQldNewTest(unittest.TestCase):
-    """[2026-12-05] k2 schd_qld_new: k2 QLD 규칙 + MACD 골든크로스일 때만 A/B 매수, 익절 평단 x1.30, 예산 30만원, 꺼진 상태로 생성."""
+class SchdQldNoexitTest(unittest.TestCase):
+    """[2026-12-05] k2 schd_qld_noexit (옛 schd_qld_new): k2 QLD 규칙 + MACD 골든크로스일 때만 A/B 매수, 익절 평단 x1.30, 예산 30만원, 꺼진 상태로 생성."""
     def _ctx(self, macd, sig, h=15, m=35, shares=20, day=3, slots=()):
         from datetime import datetime
         from decimal import Decimal as D
@@ -150,13 +150,13 @@ class SchdQldNewTest(unittest.TestCase):
                    bid=D("27.49"), last_price=D("27.50"), existing_slots_today=set(slots), trend=tr, ever_bought=bool(shares))
 
     def _st(self):
-        cfg = json.loads((ROOT / "qt_config_k2.json").read_text())["strategies"]["schd_qld_new"]
-        return cfg, load_strategy("schd_qld_new", cfg)
+        cfg = json.loads((ROOT / "qt_config_k2.json").read_text())["strategies"]["schd_qld_noexit"]
+        return cfg, load_strategy("schd_qld_noexit", cfg)
 
     def test_config(self):
         cfg, st = self._st()
         self.assertFalse(cfg["enabled"])
-        self.assertEqual((st.label, st.symbol, st.cycle_len), ("SCHD_QLD_NEW", "SCHD", 20))
+        self.assertEqual((st.label, st.symbol, st.cycle_len), ("SCHD_QLD_NOEXIT", "SCHD", 20))
         self.assertEqual((cfg["params"]["order_budget_krw"], cfg["params"]["tp_multiplier"], cfg["params"]["macd_gate"]), ("300000", "1.30", True))
         self.assertIs(cfg["params"]["exit_enabled"], False)                  # 2026-12-05 전량 청산 없음
 
