@@ -11,7 +11,7 @@ from pathlib import Path
 from .core import journal
 from .core.common import NY
 
-SLOT_NAME = {"A": "A(LOC)", "B": "B(지정가)", "S": "익절", "X": "청산/전환", "E": "1차(LOC)", "L1": "1차 손절", "L2": "2차 손절",
+SLOT_NAME = {"A": "A(LOC)", "B": "B(지정가)", "B2": "B 재주문(A 먼저)", "S": "익절", "X": "청산/전환", "E": "1차(LOC)", "L1": "1차 손절", "L2": "2차 손절",
              "L3": "3차 손절", "L4": "4차 손절", "U2": "2차 추가", "U3": "3차 추가", "U4": "4차 추가", "L": "손절"}
 
 
