@@ -119,6 +119,33 @@ class Broker:
             self._cache[key] = (time.time(), val)
         return val
 
+    def quotes(self, syms):
+        """여러 종목 현재가 {종목: {...}} — 야후를 병렬로 (키움 앱키를 쓰지 않음), 1분(장중)/10분 캐시."""
+        from concurrent.futures import ThreadPoolExecutor
+        ttl = 60 if market_open() else 600
+        out, todo = {}, []
+        with self._lock:
+            for sym in set(syms):
+                hit = self._cache.get(f"yq:{sym}")
+                if hit and time.time() - hit[0] < ttl:
+                    if hit[1]:
+                        out[sym] = hit[1]
+                else:
+                    todo.append(sym)
+        def one(sym):
+            try:
+                return sym, yahoo_quote(sym)
+            except Exception:
+                return sym, None
+        if todo:
+            with ThreadPoolExecutor(max_workers=8) as ex:
+                for sym, q in ex.map(one, todo):
+                    with self._lock:
+                        self._cache[f"yq:{sym}"] = (time.time(), q)
+                    if q:
+                        out[sym] = q
+        return out
+
     def candle_summary(self):
         """일봉 조회 상황 한 줄 요약 (없으면 None)."""
         out = []
@@ -238,6 +265,25 @@ def yahoo_daily(sym, rng="2y"):
         _yahoo_down_until = time.time() + 1800
         raise RuntimeError(f"YAHOO_FETCH_FAILED_curl{r.returncode} (30분간 야후 조회 쉼)")
     return parse_yahoo_daily(r.stdout.decode("utf-8", "replace"))
+
+
+def yahoo_quote(sym):
+    """야후 현재가 (정규장 기준). {p, prev, chg_pct, time} — 장이 닫혀 있으면 마지막 종가."""
+    import subprocess
+    if time.time() < _yahoo_down_until:
+        return None
+    url = f"https://query1.finance.yahoo.com/v8/finance/chart/{sym}?range=5d&interval=1d"
+    r = subprocess.run(["curl", "-fsSL", "--http1.1", "--max-time", "6", "-A", "Mozilla/5.0", url], capture_output=True)
+    if r.returncode != 0:
+        return None
+    m = json.loads(r.stdout.decode("utf-8", "replace"))["chart"]["result"][0]["meta"]
+    p, prev = m.get("regularMarketPrice"), m.get("previousClose") or m.get("chartPreviousClose")
+    if not p:
+        return None
+    t = m.get("regularMarketTime")
+    return {"p": round(float(p), 2), "prev": round(float(prev), 2) if prev else None,
+            "chg_pct": round((float(p) / float(prev) - 1) * 100, 2) if prev else None,
+            "time": datetime.fromtimestamp(t, NY).strftime("%m/%d %H:%M") if t else None, "src": "야후"}
 
 
 def parse_yahoo_daily(txt):
@@ -843,6 +889,24 @@ class Collector:
             except Exception:
                 s["sell_status"] = None
             acc["strategies"].append(s)
+        # 현재가: 보유 종목은 키움 잔고의 현재가, 나머지는 야후
+        want = {s["symbol"] for s in acc["strategies"] if s["kind"] != "nq60" or (s["ledger"] or {}).get("shares")}
+        yq = br.quotes(want)
+        prices = {}
+        for sym in want:
+            row = (bal or {}).get(sym)
+            kp = f(row.get("now_pric")) if row else None
+            if kp:
+                q = dict(yq.get(sym) or {})
+                q.update({"p": kp, "src": "키움"})
+                if q.get("prev"):
+                    q["chg_pct"] = round((kp / q["prev"] - 1) * 100, 2)
+                prices[sym] = q
+            elif sym in yq:
+                prices[sym] = yq[sym]
+        for st_ in acc["strategies"]:
+            st_["price"] = prices.get(st_["symbol"])
+        acc["prices"] = prices
         try:
             rlog = gl.get("runner_log", "~/stock_quant/qt_runner_k2.log" if key == "k2" else "~/stock_quant/qt_runner.log")
             self.engine_sig = runner_signals(rlog)

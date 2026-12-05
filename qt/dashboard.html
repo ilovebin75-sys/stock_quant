@@ -283,13 +283,17 @@ function pnlHtml(a, plSum){
       앱 직접 매매·입고분 손익과 수수료(0.25% 추정, 표에 따로 표시)는 실현손익에 넣지 않았어요.${a.key==='bin'?' NQ30 별도 프로그램 매매도 빠져 있어요.':''}</div>`;
   return h;
 }
+function priceTxt(q, small){
+  if (!q || q.p==null) return `<span class="sub">현재가 -</span>`;
+  return `<b>${usd(q.p)}</b>${q.chg_pct!=null?` <span class="${cls(q.chg_pct)}" style="font-size:${small?11:12}px">${pct(q.chg_pct)}</span>`:''}`;
+}
 function recentDay(){ const t=new Date(Date.now()-3*864e5); return t.toISOString().slice(0,10).replace(/-/g,""); }
 
 function pairCard(a,p){
   const s = (p.state==="NODATA") ? {} : (p.signal||{});
   const legs = p.legs.map(l=>{
     const q = l.ledger&&l.ledger.shares, active = (p.state==="LONG"&&l.role==="롱")||(p.state==="SHORT"&&l.role==="숏");
-    return `<div class="leg ${active?(l.role==='롱'?'LONG':'SHORT')+' active':''}"><div style="display:flex;justify-content:space-between;align-items:center"><b>${l.role} ${esc(l.symbol)}</b>${l.id?sw(a.key,[l.id],!!l.enabled,l.role+' '+l.symbol,true):''}</div>${q==null?'-':q+'주'}${q?' @'+usd(l.ledger.avg_cost):''}</div>`;}).join("");
+    return `<div class="leg ${active?(l.role==='롱'?'LONG':'SHORT')+' active':''}"><div style="display:flex;justify-content:space-between;align-items:center"><b>${l.role} ${esc(l.symbol)}</b>${l.id?sw(a.key,[l.id],!!l.enabled,l.role+' '+l.symbol,true):''}</div><div>${priceTxt((a.prices||{})[l.symbol], true)}</div>${q==null?'-':q+'주'}${q?' @'+usd(l.ledger.avg_cost):''}</div>`;}).join("");
   const warn = p.legs.some(l=>{const st=a.strategies.find(x=>x.id===l.id);return st&&st.skips.some(k=>k.day>=recentDay());});
   return `<div class="card ${p.enabled?'':'off'} ${SEL===a.key+'|'+p.id?'sel':''}" data-sel="${a.key}|${p.id}">
     ${warn?'<span class="pill p-warn warnflag">⚠ 못 나간 주문</span>':''}
@@ -309,6 +313,7 @@ function singleCard(a,s){
     ${warn?'<span class="pill p-warn warnflag">⚠ 못 나간 주문</span>':''}
     <div class="t"><span class="name">${esc(s.symbol)}</span>${sw(a.key,[s.id],s.enabled,s.symbol+' ('+s.id+')')}</div>
     <div class="sub">${esc(s.id)} · ${esc(s.label)}${s.sell_enabled?'':' · 매도 꺼짐'}</div>
+    <div class="row"><span class="sub">${DATA.market_open?'현재가':'종가'}</span><span>${priceTxt(s.price)}</span></div>
     ${s.cycle_text?`<div class="cyc">${esc(s.cycle_text)}</div>`:(s.cycle_len?`<div class="sub">1사이클 ${s.cycle_len}회</div>`:'')}
     <div class="row"><span>장부</span><span>${L.shares==null?'-':L.shares+'주'}${L.shares?' @'+usd(L.avg_cost):''}</span></div>
     ${B&&B.qty?`<div class="row"><span>키움 평가손익</span><span class="${cls(B.pl)}">${usd(B.pl,0)} (${pct(B.pl_rt)})</span></div>`:''}
@@ -429,7 +434,7 @@ function pairDetail(a,p){
 
 function singleDetail(a,s){
   const sameSym = a.strategies.filter(x=>x.symbol===s.symbol && x.id!==s.id && (x.ledger||{}).shares>0);
-  return `<div class="d-head"><h2>${esc(s.symbol)}</h2><span class="note">${esc(a.label)} · ${esc(s.id)} · ${esc(s.label)} · ${esc(s.exchange)}</span>
+  return `<div class="d-head"><h2>${esc(s.symbol)}</h2><span style="font-size:16px">${priceTxt(s.price)}</span><span class="note">${esc(a.label)} · ${esc(s.id)} · ${esc(s.label)} · ${esc(s.exchange)}</span>
      <span class="pill ${s.enabled?'p-on':'p-off'}" style="display:inline-flex;gap:6px;align-items:center">${s.enabled?'켜짐':'꺼짐'}</span><span class="pill ${s.sell_enabled?'p-on':'p-off'}">매도 ${s.sell_enabled?'허용':'꺼짐'}</span>
      ${s.cycle_text?`<span class="pill p-on" style="background:var(--soft);color:var(--accent)">${esc(s.cycle_text)}</span>`:''}</div>
   <div class="box" style="margin-top:12px"><h4>전략 요약 — 매수 · 주문 금액 · 사이클 · 익절 · 청산</h4>${summaryTable(s.summary)}</div>
