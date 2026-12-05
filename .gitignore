@@ -57,3 +57,8 @@ qt_config_k2.json
 qt_config*.json.bak*
 qt_config.before_*.json
 qt/state/
+
+# 나스닥선물 관찰 자료(수집 데이터·기록)
+qt/intraday/
+qt_intraday.log
+qt_intraday.err

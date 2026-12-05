@@ -90,6 +90,9 @@ def load_vix(cache_path, fetch=_curl, fresh_date=None):
             got.append(parse(fetch(url)))
         except Exception:
             continue
+        # [2026-12-05] FRED 는 AWS 서버에서 응답이 없어 40초 x 재시도만큼 걸린다. Cboe 가 충분히 최신이면 FRED 는 부르지 않는다(보조 소스).
+        if url == CBOE_URL and got and got[-1] and (not fresh_date or got[-1][-1][0] >= fresh_date):
+            break
     rows = merge(*[g for g in got if g])
     if rows:
         try:
