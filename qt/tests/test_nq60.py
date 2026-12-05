@@ -49,8 +49,10 @@ class NQ60Test(unittest.TestCase):
         cfg = json.load(open(ROOT / "qt_config_k2.json"))["strategies"]
         nq = {k: v for k, v in cfg.items() if v.get("group") == "nq60"}
         self.assertGreaterEqual(len(nq), 57)                 # 새 종목은 후보 찾기가 자동 추가
+        used = {str(v.get("symbol", "")).upper() for v in cfg.values() if v.get("enabled") and v.get("group") != "nq60"}
         for k, v in nq.items():
-            self.assertTrue(v["dry_run"] is False and v["enabled"] and v["module"] == "k2.nq60", k)   # 2026-12-01 실매매
+            on = str(v["symbol"]).upper() not in used                 # [2026-12-06] 다른 k2 전략이 쓰는 종목(예: NVDA 롱숏)은 nq60 쪽을 끔
+            self.assertTrue(v["dry_run"] is False and v["enabled"] is on and v["module"] == "k2.nq60", k)   # 2026-12-01 실매매
             self.assertTrue(v["auto_rebase_manual_sell"] and v["auto_rebase_manual_buy"] and v["auto_rebase_allow_open_orders"], k)
             self.assertEqual(v["params"]["stop_k"], "3"); self.assertEqual(v["params"]["add_k"], "0.5")
             self.assertEqual(v["params"]["unit_krw"], "500000")
@@ -161,8 +163,9 @@ class NQ60UniverseTest(unittest.TestCase):
         from qt.k2.nq60_scan import universe_of
         cfg = json.load(open(ROOT / "qt_config_k2.json"))
         uni, excl = universe_of(["AAPL", "TSLA", "NVDA", "PLTR", "SPCX", "MSFT"], cfg, top_n=6)
-        self.assertEqual(uni, ["AAPL", "NVDA", "MSFT"])
-        self.assertEqual(excl, ["PLTR", "SPCX", "TSLA"])
+        nv = cfg["strategies"]["nvda_pro"].get("enabled")                               # [2026-12-06] NVDA 롱숏 켜면 NVDA 도 제외
+        self.assertEqual(uni, ["AAPL", "MSFT"] if nv else ["AAPL", "NVDA", "MSFT"])
+        self.assertEqual(excl, sorted(["PLTR", "SPCX", "TSLA"] + (["NVDA"] if nv else [])))
         cfg["strategies"]["tsla_pro"]["enabled"] = False                                 # TSLA 롱숏을 끄면 NQ60 대상
         self.assertIn("TSLA", universe_of(["AAPL", "TSLA"], cfg, top_n=2)[0])
 

@@ -735,7 +735,7 @@ class K2ManualSellTest(unittest.TestCase):
         from qt.tests.test_tqqq_pro import PIO
         cfg = json.load(open(Path(__file__).resolve().parents[2] / "qt_config_k2.json"))["strategies"]
         shorts = [k for k in cfg if k.endswith("_pro") and cfg[k].get("wait_for_long")]
-        self.assertEqual(len(shorts), 12)
+        self.assertGreaterEqual(len(shorts), 10)       # [2026-12-06] nvdd_pro·orcs_pro 는 기다림 없이 바로 시작(wait_for_long 제거)
         for sid in shorts:
             s = {**cfg[sid], "enabled": True}
             db = Path(tempfile.mkdtemp()) / "j.sqlite3"
