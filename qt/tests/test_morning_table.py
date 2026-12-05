@@ -63,3 +63,39 @@ class SkipReasonTests(unittest.TestCase):
         txt = m.note_text(t, {"SKIPPED_INSUFFICIENT_ORDERABLE_CASH": 1, "SKIPPED_OVER_NOTIONAL_CAP": 1})
         self.assertIn("건너뜀 2(", txt)
         self.assertIn("현금부족 1", txt)
+
+
+class OrdersRetryTests(unittest.TestCase):
+    """아침 요약표 주문내역 조회 재시도 (읽기 전용) [2026-12-06]"""
+
+    class IO:
+        def __init__(self, errs):
+            self.errs, self.calls = list(errs), 0
+
+        def orders(self, st):
+            self.calls += 1
+            if self.errs:
+                raise self.errs.pop(0)
+            return ["ok"]
+
+    def test_retry_on_429_then_ok(self):
+        io = self.IO([RuntimeError("HTTP 요청 실패 (429): 허용된 요청 개수를 초과"), RuntimeError("429")])
+        waits = []
+        self.assertEqual(m._orders_retry(io, None, sleep=waits.append), ["ok"])
+        self.assertEqual((io.calls, waits), (3, [0.5, 1.5]))
+
+    def test_retry_on_timeout(self):
+        io = self.IO([RuntimeError("Read timed out. (read timeout=30)")])
+        self.assertEqual(m._orders_retry(io, None, sleep=lambda s: None), ["ok"])
+
+    def test_gives_up_after_3_retries(self):
+        io = self.IO([RuntimeError("429")] * 9)
+        with self.assertRaises(RuntimeError):
+            m._orders_retry(io, None, sleep=lambda s: None)
+        self.assertEqual(io.calls, 4)
+
+    def test_other_errors_not_retried(self):
+        io = self.IO([ValueError("bad")])
+        with self.assertRaises(ValueError):
+            m._orders_retry(io, None, sleep=lambda s: None)
+        self.assertEqual(io.calls, 1)

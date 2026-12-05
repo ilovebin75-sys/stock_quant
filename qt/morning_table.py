@@ -152,6 +152,24 @@ def _desc(it_slot, side, qty, otype, price):
     return f"{label} {'매수' if side == 'BUY' else '매도'} {qty}주 {kind} @ {Decimal(str(price)).quantize(Decimal('0.01'))}"
 
 
+def _orders_retry(io, st, sleep=None):
+    """키움 주문내역 조회(읽기 전용). 429(초당 요청 한도)·시간초과면 잠깐 쉬고 최대 3번 다시 시도한다. [2026-12-06]"""
+    import time as _time
+    sleep = sleep or _time.sleep
+    last = None
+    for wait in (0.0, 0.5, 1.5, 3.0):
+        if wait:
+            sleep(wait)
+        try:
+            return io.orders(st)
+        except Exception as exc:
+            last = exc
+            msg = f"{type(exc).__name__}: {exc}"
+            if not ("429" in msg or "Timeout" in msg or "timed out" in msg):
+                raise                                              # 한도·시간초과가 아닌 오류는 바로 올린다
+    raise last
+
+
 def qt_items(rows, hist):
     by = {(str(r.get("ord_dt", "")).strip(), str(r.get("ord_no", "")).strip()): r for r in hist}
     out = []
@@ -206,7 +224,10 @@ def build(config_path, io_factory=None, now_ny=None, sessions=None, nq30_path=NQ
         try:
             st = load_strategy(sid, sc)
             rows = journal.intents(db, sid)
-            hist = io.orders(st) if io else []
+            hist = _orders_retry(io, st) if io else []
+            if io:
+                import time as _time
+                _time.sleep(0.3)                                   # 전략 사이 간격: 키움 초당 5건 한도 회피 [2026-12-06]
             t = tally(qt_items(rows, hist), ref_day)
             sent = {(i["trading_day"], i["slot"]) for i in rows}
             skips = {}
