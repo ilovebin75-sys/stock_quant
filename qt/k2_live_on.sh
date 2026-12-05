@@ -17,7 +17,7 @@ for sid in os.environ["QT_IDS"].split():
 json.dump(d, open(p, "w"), ensure_ascii=False, indent=2)
 print("켜짐:", {k: v["enabled"] for k, v in d["strategies"].items()})
 PY
-UNTIL=$(TZ=America/New_York date -v+30d +%Y%m%d)
+UNTIL=$(export TZ=America/New_York; date -v+30d +%Y%m%d 2>/dev/null || date -d "+30 days" +%Y%m%d)   # 맥(BSD)·리눅스 서버 둘 다
 echo "I_ACCEPT_REAL_ORDERS_UNTIL_$UNTIL" > "$ROOT/qt_arm_k2.txt"
 rm -f "$ROOT/STOP_k2"
 echo "허용 토큰: $UNTIL(뉴욕)까지 실주문 허용 (k2계좌만)"
