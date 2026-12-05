@@ -437,6 +437,71 @@ class NewTickerTests(Base):
         self.assertIsNone(lowest_open_sell(st, self.db, DAY, [], snap, plans, {"S"}, True, {"sell_enabled": True}))   # 이미 나간 슬롯
         self.assertIsNone(lowest_open_sell(st, self.db, DAY, [], snap, plans, set(), True, {"sell_enabled": False}))  # 매도 꺼짐이면 안 나감
 
+    # ---- A 에 돈이 모자랄 때 같은 전략의 미체결 B 를 취소하고 A 를 낸 뒤, 남은 돈으로 B2 를 다시 낸다 (params.cancel_b_for_a) ----
+    def _seed_open_b(self, qty=5, price="120.00"):
+        journal.initialize(self.db)
+        k = journal.reserve(self.db, strategy_id="qqqm", symbol="QQQM", trading_day=DAY, plan=OrderPlan("B", "BUY", qty, "LIMIT", Decimal(price), ""))
+        journal.claim_send(self.db, k)
+        journal.set_state(self.db, k, "ACKED", broker_order_no="000077701", expect=("UNKNOWN",))
+        return k
+
+    def _cancel_env(self, cash="100"):
+        class SIO(FakeIO):
+            pass
+        io = SIO(cash=cash, open_orders=1)
+        tr = FakeTransport()
+        sends = []
+
+        def build_cancel(strategy, no, live=True):
+            return {"cancel": no}
+
+        def send(req):
+            sends.append(req)
+            if "cancel" in req:
+                io.open_orders = 0
+                io.cash = str(Decimal(io.cash) + Decimal("600.00"))        # 취소로 B 5주 x 120.00 이 풀린다 (키움 주문가능액은 접수 매수를 이미 뺀 값)
+                return {"return_code": 0}
+            io.cash = str(Decimal(io.cash) - Decimal(req["price"]) * 1)
+            return {"return_code": 0, "ord_no": "00009%04d" % len(sends)}
+        tr.build_cancel, tr.send = build_cancel, send
+        return io, tr, sends
+
+    def test_cancel_b_for_a_then_a_then_b2(self):
+        self._seed_open_b()
+        io, tr, sends = self._cancel_env(cash="100")
+        rep = self.run_(st=qqqm(cancel_b_for_a=True), sc_=sc(1, cancel_b_for_a=True), tr=tr, io=io, now=at(15, 35))
+        kinds = ["cancel" if "cancel" in x else x["slot"] for x in sends]
+        self.assertEqual(kinds, ["cancel", "A", "B2"])
+        by = {i["slot"]: i for i in journal.intents(self.db)}
+        self.assertEqual(by["B"]["state"], "CANCELLED")
+        self.assertEqual((by["A"]["state"], by["A"]["qty"]), ("ACKED", 1))
+        self.assertEqual((by["B2"]["state"], by["B2"]["qty"], by["B2"]["limit_price"]), ("ACKED", 3, "120.00"))   # 남은 돈 389.36 으로 5주 중 3주
+        self.assertEqual(rep["broker_orders_sent"], 3)
+
+    def test_cancel_b_for_a_default_off(self):
+        self._seed_open_b()
+        io, tr, sends = self._cancel_env(cash="100")
+        rep = self.run_(st=qqqm(), tr=tr, io=io, now=at(15, 35))
+        self.assertEqual(sends, [])                                        # 기본 꺼짐: 예전처럼 A 는 현금부족으로 건너뜀
+        self.assertIn("SKIPPED_INSUFFICIENT_ORDERABLE_CASH", [o.get("status") for o in rep["orders"]])
+        self.assertEqual({i["slot"]: i["state"] for i in journal.intents(self.db)}, {"B": "ACKED"})
+
+    def test_cancel_b_for_a_not_enough_even_after_cancel(self):
+        self._seed_open_b(qty=1)                                           # 아래에서 B 가격을 50 으로 낮춰 풀리는 돈을 줄인다
+        with __import__("contextlib").closing(__import__("sqlite3").connect(self.db)) as con:
+            con.execute("UPDATE intents SET limit_price='50.00' WHERE slot='B'"); con.commit()     # 풀리는 돈 50 -> 100+50 < 310.64
+        io, tr, sends = self._cancel_env(cash="100")
+        rep = self.run_(st=qqqm(cancel_b_for_a=True), sc_=sc(1, cancel_b_for_a=True), tr=tr, io=io, now=at(15, 35))
+        self.assertEqual(sends, [])                                        # 취소해도 A 가 안 들어가면 B 를 건드리지 않는다
+        self.assertEqual({i["slot"]: i["state"] for i in journal.intents(self.db)}, {"B": "ACKED"})
+
+    def test_cancel_b_for_a_dry_run_does_not_cancel(self):
+        self._seed_open_b()
+        io, tr, sends = self._cancel_env(cash="100")
+        rep = self.run_(st=qqqm(cancel_b_for_a=True), sc_=sc(1, cancel_b_for_a=True), tr=tr, io=io, now=at(15, 35), live=False)
+        self.assertEqual(sends, [])
+        self.assertTrue(any("미체결 B 를 취소" in n for n in rep.get("notes", [])))
+
     def test_duplicate_symbol_rejected(self):
         with self.assertRaises(Blocked):
             validate_config({"strategies": {"a": sc(), "b": sc()}})

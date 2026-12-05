@@ -9,7 +9,7 @@ from . import journal
 from .common import Blocked, CENT, NY, cycle_position, dec, now_utc
 from .safety import arm_ok, check_plan, check_snapshot, check_unresolved
 from .transport import ACK_OK, classify_ack
-from .types import Ctx
+from .types import Ctx, OrderPlan
 from datetime import time
 
 
@@ -479,7 +479,7 @@ def _sent_after(it, t0):
         return False
 
 
-def run_strategy(strategy, sc, g, db, sessions, io, now, *, live=False, transport=None, arm_token=None, _after_cancel=False):
+def run_strategy(strategy, sc, g, db, sessions, io, now, *, live=False, transport=None, arm_token=None, _after_cancel=False, _rebuy=None):
     report = {"strategy": strategy.strategy_id, "symbol": strategy.symbol, "live": live,
               "orders": [], "signals": [], "broker_orders_sent": 0}
     journal.initialize(db)
@@ -626,6 +626,27 @@ def run_strategy(strategy, sc, g, db, sessions, io, now, *, live=False, transpor
             continue                                                    # 장 마감 N분 전부터 신규 제출 금지
         item = {"slot": plan.slot, "type": plan.order_type, "price": str(plan.price), "qty": plan.qty}
         why = check_plan(plan, snap, cash_left, sc, g, ledger["shares"], pending_buy_usd)
+        if (why == "SKIPPED_INSUFFICIENT_ORDERABLE_CASH" and plan.side == "BUY" and plan.slot == "A" and not _after_cancel
+                and (sc.get("params") or {}).get("cancel_b_for_a") is True):
+            # [2026-12-05] A 에 돈이 모자란데 같은 전략의 접수 B(미체결)가 돈을 묶고 있으면: B 취소 -> A 전송 -> 남은 돈으로 B 다시(B2)
+            b_open = [it for it in rows if it["slot"] == "B" and it["side"] == "BUY" and it["state"] == "ACKED" and it["filled_qty"] == 0
+                      and it["trading_day"] == today and it["broker_order_no"]]
+            freed = sum((dec(it["limit_price"], "P") * it["qty"] for it in b_open), Decimal("0"))
+            if b_open and cash_left + freed >= plan.price * plan.qty:
+                if not live:
+                    report.setdefault("notes", []).append("A 현금부족: 실전이면 미체결 B 를 취소하고 A 를 낸 뒤 남은 돈으로 B2 를 다시 냄 (dry-run 은 취소하지 않음)")
+                else:
+                    out = cancel_open_orders(strategy, sc, db, io, transport, b_open, snap, report, live=live)
+                    if out == "STOP":
+                        report.setdefault("status", "OK"); return report
+                    if out == "RERUN":
+                        r = run_strategy(strategy, sc, g, db, sessions, io, now, live=live, transport=transport,
+                                         arm_token=arm_token, _after_cancel=True,
+                                         _rebuy={"price": str(b_open[0]["limit_price"]), "qty": int(b_open[0]["qty"])})
+                        r["orders"] = report["orders"] + r.get("orders", [])
+                        r["broker_orders_sent"] = r.get("broker_orders_sent", 0) + report["broker_orders_sent"]
+                        r["notes"] = report.get("notes", []) + r.get("notes", [])
+                        return r
         if why:
             item["status"] = why; report["orders"].append(item)
             if live:                                                    # 실전 실행에서만 기록(아침 메일 안내용)
@@ -674,6 +695,13 @@ def run_strategy(strategy, sc, g, db, sessions, io, now, *, live=False, transpor
             cash_left -= plan.price * plan.qty
             if plan.side == "BUY":
                 pending_buy_usd += plan.price * plan.qty
+            if _rebuy and plan.slot == "A" and plan.side == "BUY":       # 취소했던 B 를 A 다음에 남은 돈으로 다시 냄 (슬롯 B2, 같은 가격, 살 수 있는 만큼)
+                bp = dec(_rebuy["price"], "P")
+                q = min(int(_rebuy["qty"]), int(cash_left // bp)) if bp > 0 else 0
+                if q >= 1:
+                    plans.append(OrderPlan("B2", "BUY", q, "LIMIT", bp, "B 취소 후 재주문(A 먼저)"))
+                else:
+                    report.setdefault("notes", []).append("B 재주문 없음: A 를 낸 뒤 남은 돈으로 1주도 못 삼")
         elif state == "REJECTED":
             journal.set_state(db, key, "REJECTED", expect=("UNKNOWN",))
         item.update(status=state, reason=why2, intent_key=key, broker_order_no=ord_no)
