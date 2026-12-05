@@ -916,3 +916,21 @@ class OrderSummaryTest(unittest.TestCase):
         self.assertIn("키움 거절", txt); self.assertIn("취소됨", txt); self.assertIn("가격 미도달", txt)
         self.assertIn("qld: OPEN_ORDER_COUNT_MISMATCH (3회)", txt)
         self.assertEqual(classify(intents[2], hist[2])[0], "체결")
+        # [2026-12-05] 시간 초과 1회성: ⚠ 없음 + 안내 문구, 지금도 멈춘 전략만 ⚠
+        t2 = build(cfg, intents, hist, "20261201", {"tsla_pro": {"키움 응답 시간 초과": 1}}, set())
+        self.assertIn("| tsla_pro | TSLA | A | 1 | 0 | 0 | 0 |  |\n", t2)
+        self.assertIn("tsla_pro: 키움 응답 시간 초과 (1회) · 지금은 풀림", t2); self.assertIn("1회성", t2)
+        t3 = build(cfg, intents, hist, "20261201", {"tsla_pro": {"키움 응답 시간 초과": 1}}, {"tsla_pro"})
+        self.assertIn("| tsla_pro | TSLA | A | 1 | 0 | 0 | 0 |  | ⚠", t3); self.assertIn("지금도 멈춤 ⚠", t3)
+
+    def test_blocked_window(self):
+        import tempfile
+        from qt.order_summary import blocked_info, RUNS_WINDOW
+        old = '[\n  {\n    "strategy": "qld",\n    "status": "BLOCKED",\n    "reason": "OPEN_ORDER_COUNT_MISMATCH"\n  }\n]\n'
+        ok = '[\n  {\n    "strategy": "qld",\n    "status": "OK"\n  }\n]\n'
+        to = '[\n  {\n    "strategy": "tsla_pro",\n    "status": "BLOCKED",\n    "reason": "UNEXPECTED_TimeoutExpired: Command x timed out"\n  }\n]\n'
+        with tempfile.NamedTemporaryFile("w", suffix=".log", delete=False) as f:
+            f.write(old + ok * (RUNS_WINDOW + 5) + to + ok)
+        b, still = blocked_info(f.name)
+        self.assertEqual(b, {"tsla_pro": {"키움 응답 시간 초과": 1}})        # 100회보다 오래된 멈춤은 빠짐
+        self.assertEqual(still, set())

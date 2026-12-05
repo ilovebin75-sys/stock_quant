@@ -83,8 +83,18 @@ def classify(it, row):
     return "미체결", "가격 미도달 (장 마감에 소멸)"
 
 
-def blocked_from_log(log_path, max_bytes=6_000_000):
-    """러너 로그 끝부분에서 전략별 '멈춤(BLOCKED)' 사유와 횟수 {전략: {사유: 횟수}}. 읽기 실패면 {}."""
+RUNS_WINDOW = 100          # 러너 5분 간격 -> 최근 100회 ≈ 8시간 (아침 리포트 시각엔 전날 밤 장 전체)
+
+
+def _short_reason(why):
+    if "TimeoutExpired" in why:
+        return "키움 응답 시간 초과"
+    return why
+
+
+def blocked_info(log_path, runs=RUNS_WINDOW, max_bytes=6_000_000):
+    """[2026-12-05] 러너 로그 최근 runs 회 실행에서 전략별 멈춤(BLOCKED) 사유·횟수와, 마지막 실행에서도 멈춰 있는 전략.
+    -> ({전략: {사유: 횟수}}, {마지막 실행에서도 멈춘 전략}). 예전처럼 6MB 를 통째로 세면 며칠 전 기록까지 섞여서 많아 보였다."""
     import re
     try:
         p = Path(log_path).expanduser()
@@ -92,14 +102,23 @@ def blocked_from_log(log_path, max_bytes=6_000_000):
             f.seek(max(0, p.stat().st_size - max_bytes))
             t = f.read().decode("utf-8", "replace")
     except Exception:
-        return {}
+        return {}, set()
+    blocks = t.split("\n[\n")[-runs:]
+    pat = re.compile(r'"strategy": "([^"]+)",[^{}]*?"status": "BLOCKED",\s*"reason": "([^"]+)"')
     out = {}
-    for m in re.finditer(r'"strategy": "([^"]+)",[^{}]*?"status": "BLOCKED",\s*"reason": "([^"]+)"', t):
-        d = out.setdefault(m.group(1), {}); d[m.group(2)] = d.get(m.group(2), 0) + 1
-    return out
+    for b in blocks:
+        for m in pat.finditer(b):
+            d = out.setdefault(m.group(1), {}); k = _short_reason(m.group(2)); d[k] = d.get(k, 0) + 1
+    still = {m.group(1) for m in pat.finditer(blocks[-1])} if blocks else set()
+    return out, still
 
 
-def build(cfg, intents, hist, day, blocked=None):
+def blocked_from_log(log_path, max_bytes=6_000_000):
+    """예전 이름 유지: {전략: {사유: 횟수}} (최근 RUNS_WINDOW 회 실행)."""
+    return blocked_info(log_path, max_bytes=max_bytes)[0]
+
+
+def build(cfg, intents, hist, day, blocked=None, still=None):
     """점검표 텍스트 (순수 함수). intents = 장부 전체 행, hist = 키움 주문내역(모든 종목)."""
     st_cfg = cfg["strategies"]
     by_no = {(str(r.get("ord_dt", "")).strip(), str(r.get("ord_no", "")).strip()): r for r in hist}
@@ -144,7 +163,9 @@ def build(cfg, intents, hist, day, blocked=None):
         for k in ("bf", "sf", "bu", "su"):
             total[k] += s[k]
         total["n"] += len(s.get("sent", []))
-        mark = " ⚠" if (blocked or {}).get(name) or name in bad_sids else ""   # 멈춤·거절·응답불명만 ⚠ (가격 미도달은 정상)
+        bl_ = (blocked or {}).get(name) or {}
+        serious = any(k != "키움 응답 시간 초과" for k in bl_) or name in (still or set())   # 시간 초과 1회성은 ⚠ 없음 (다음 실행에 자동 재시도)
+        mark = " ⚠" if serious or name in bad_sids else ""   # 멈춤·거절·응답불명만 ⚠ (가격 미도달은 정상)
         rows.append(f"| {name} | {sym} | {sent_cell(s.get('sent'))} | {s['bf']} | {s['sf']} | {s['bu']} | {s['su']} | {a or ''} |{mark}")
 
     z = {"bf": 0, "sf": 0, "bu": 0, "su": 0, "sent": []}
@@ -168,8 +189,12 @@ def build(cfg, intents, hist, day, blocked=None):
             "| 전략 | 종목 | 나간주문 | 체결매수 | 체결매도 | 미체결매수 | 미체결매도 | 앱 주문 |",
             "|---|---|---|---|---|---|---|---|"]
     tail = ["", "[미체결·거절 상세]"] + (details or ["- 없음 (모두 체결)"])
-    bl = [f"- {sid}: {why} ({n}회)" for sid, d in (blocked or {}).items() for why, n in d.items()]
-    tail += ["", "[멈춘 전략 (러너 로그 최근 기록, 안전장치로 주문을 내지 않음)]"] + (bl or ["- 없음"])
+    bl = [f"- {sid}: {why} ({n}회)" + (" · 지금도 멈춤 ⚠" if sid in (still or set()) else " · 지금은 풀림")
+          for sid, d in (blocked or {}).items() for why, n in d.items()]
+    tail += ["", f"[멈춘 전략 (러너 최근 {RUNS_WINDOW}회 실행 ≈ 8시간, 안전장치로 그 회차엔 주문을 내지 않음)]"] + (bl or ["- 없음"])
+    if any(why == "키움 응답 시간 초과" for d in (blocked or {}).values() for why in d):
+        tail.append("※ '키움 응답 시간 초과'는 맥이 바쁘거나 키움 응답이 늦을 때 생기는 1회성입니다. 다음 실행(5분 뒤)에 자동으로 다시 시도하며, "
+                    "'지금은 풀림'이면 조치가 필요 없습니다. 같은 날 여러 번 반복되면 알려 주세요.")
     tail.append("※ 나간주문 '없음' = 그날 프로그램이 주문을 하나도 내지 않음 (조건 미충족 또는 멈춤). 슬롯: A=LOC, B=지정가, S=익절, X=청산/전환, "
                 "E=NQ60 1차, U=추가, L=손절.")
     tail.append("※ 체결=전량 또는 일부 체결, 미체결=가격 미도달·취소·거절. 익절·B(지정가)는 가격이 안 오면 미체결이 정상입니다.")
@@ -189,4 +214,5 @@ def render(config_path, now_ny=None, io=None):
         io = KiwoomIO(gl.get("profile", "quant_bin"))
     start = (datetime.strptime(day, "%Y%m%d") - timedelta(days=0)).strftime("%Y%m%d")
     hist = fetch_all_orders(io, start, now.strftime("%Y%m%d"))
-    return build(cfg, intents, hist, day, blocked_from_log(gl.get("runner_log", "~/stock_quant/qt_runner_k2.log")))
+    blocked, still = blocked_info(gl.get("runner_log", "~/stock_quant/qt_runner_k2.log"))
+    return build(cfg, intents, hist, day, blocked, still)
