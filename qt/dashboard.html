@@ -195,6 +195,7 @@ function acctHtml(a){
     ${a.holdings.length?`<span>평가금액 <b>${usd(evalSum,0)}</b></span><span>평가손익 <b class="${cls(plSum)}">${usd(plSum,0)}</b></span>`:''}
     ${skipsN?`<span class="pill p-warn">최근 못 나간 주문 ${skipsN}건</span>`:''}</div>`;
   (a.errors||[]).forEach(e=>h+=`<div class="err">${esc(e)}</div>`);
+  (a.notes||[]).forEach(e=>h+=`<div class="note" style="margin:4px 0">ⓘ ${esc(e)}</div>`);
   if (a.journal_error) h += `<div class="err">${esc(a.journal_error)}</div>`;
   if (pairs.length){
     h += `<h3>롱숏 전략 · 켜짐 ${pOn} / ${a.pairs.length}쌍 <span style="font-weight:400">(EMA 빠른선 &gt; 느린선 → 롱, 아니면 숏)</span></h3><div class="grid">${pairs.map(p=>pairCard(a,p)).join("")}</div>`;

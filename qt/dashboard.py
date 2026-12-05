@@ -86,6 +86,7 @@ class Broker:
     def __init__(self, profile, enabled=True):
         self.profile, self.io, self.errors = profile, None, []
         self._cache, self._lock = {}, threading.Lock()
+        self.candle_fallback, self.candle_missing = set(), set()
         if not enabled:
             self.errors.append("키움 조회 꺼짐 (--no-broker)")
             return
@@ -95,7 +96,7 @@ class Broker:
         except Exception as exc:
             self.errors.append(f"키움 연결 실패: {type(exc).__name__} {exc}")
 
-    def _get(self, key, fn, ttl=CACHE_SEC, outside_quiet=False):
+    def _get(self, key, fn, ttl=CACHE_SEC, outside_quiet=False, quiet_errors=False):
         with self._lock:
             hit = self._cache.get(key)
             if hit and time.time() - hit[0] < ttl:
@@ -111,16 +112,26 @@ class Broker:
         except Exception as exc:
             val = None
             msg = f"{key}: {type(exc).__name__} {exc}"
-            if msg not in self.errors:
+            print(f"[조회 실패] {datetime.now():%m-%d %H:%M} {self.profile} {msg}", flush=True)
+            if not quiet_errors and msg not in self.errors:          # 일봉 실패는 화면에 한 줄 요약으로만 (아래 candle_summary)
                 self.errors.append(msg)
-                print(f"[조회 실패] {self.profile} {msg}", flush=True)
         with self._lock:
             self._cache[key] = (time.time(), val)
         return val
 
+    def candle_summary(self):
+        """일봉 조회 상황 한 줄 요약 (없으면 None)."""
+        out = []
+        if self.candle_fallback:
+            out.append(f"키움 일봉을 못 받아 야후 자료로 대신 표시: {', '.join(sorted(self.candle_fallback))}")
+        if self.candle_missing:
+            out.append(f"일봉 자료 없음(키움·야후 모두 실패): {', '.join(sorted(self.candle_missing))}")
+        return out
+
     def clear(self):
         if quiet_window():
-            return                                                      # 주문 시간대에는 새로고침해도 키움을 다시 부르지 않는다
+            return
+        self.candle_fallback, self.candle_missing = set(), set()                                                      # 주문 시간대에는 새로고침해도 키움을 다시 부르지 않는다
         with self._lock:
             self._cache = {k: v for k, v in self._cache.items() if k.startswith("candles:")}   # 일봉은 30분 캐시 유지
         self.errors = [e for e in self.errors if "꺼짐" in e or "연결 실패" in e]
@@ -130,6 +141,7 @@ class Broker:
             return None
         def run():
             out = {}
+            self._throttle()
             for r in self.io._cli("accounts", "balance").get("result_list", []):
                 if isinstance(r, dict) and str(r.get("stk_cd", "")).strip():
                     out[str(r["stk_cd"]).strip().upper()] = r
@@ -140,24 +152,53 @@ class Broker:
         if not self.io:
             return None
         def run():
+            self._throttle()
             usd = [x for x in self.io._cli("accounts", "cash").get("result_list", [])
                    if isinstance(x, dict) and x.get("crnc_code") == "USD"]
             return f(usd[0].get("fc_ord_alowa")) if len(usd) == 1 else None
         return self._get("cash", run)
 
-    def candles(self, sym, ex, pages=3):
-        """일봉 result_list. 키움 실패 시 qt/<종목>_daily.json (저장된 파일, 오래됐을 수 있음)."""
-        rows = None
-        if self.io:
-            p = self._get(f"candles:{ex}:{sym}:{pages}", lambda: self.io._cli(
-                "candles", "stock-daily", "--exchange", ex, "--code", sym, "--adjusted", "raw", "--fx-applied", "no",
-                "--pages", str(pages), require_code=False, timeout=90), ttl=CANDLE_CACHE_SEC)
-            rows = (p or {}).get("result_list")
-        if isinstance(rows, list) and rows:
-            return rows, "키움"
-        yrows = self._get(f"yahoo:{sym}", lambda: yahoo_daily(sym), ttl=CANDLE_CACHE_SEC, outside_quiet=True)
-        if yrows:
-            return yrows, "야후 (키움 일봉 대신)"
+    def _kiwoom_candles(self, sym, ex, pages):
+        """키움 일봉 (읽기 전용). 실패하면 키움이 돌려준 메시지 앞부분을 붙여 예외."""
+        import subprocess
+        self._throttle()
+        cmd = [self.io.exe, "overseas", "candles", "stock-daily", "--exchange", ex, "--code", sym, "--adjusted", "raw",
+               "--fx-applied", "no", "--pages", str(pages), "--profile", self.profile, "--format", "json"]
+        r = subprocess.run(cmd, capture_output=True, text=True, timeout=90)
+        if r.returncode != 0:
+            detail = " ".join((r.stderr or r.stdout or "").split())[:160]
+            raise RuntimeError(f"KIWOOM_CANDLES_FAILED rc={r.returncode} {detail}")
+        return json.loads(r.stdout)
+
+    def _throttle(self, gap=0.5):
+        """대시보드의 키움 호출 사이에 최소 간격을 둔다 (호출 제한에 걸려 실행기 조회가 막히지 않게)."""
+        with self._lock:
+            wait = getattr(self, "_last_call", 0) + gap - time.time()
+            self._last_call = max(time.time(), getattr(self, "_last_call", 0) + gap)
+        if wait > 0:
+            time.sleep(wait)
+
+    def candles(self, sym, ex, pages=3, prefer_yahoo=False):
+        """일봉 result_list. 키움 -> 야후 -> qt/<종목>_daily.json (저장 파일, 오래됐을 수 있음).
+        prefer_yahoo=True (손익 계산용 과거 종가): 키움 앱키를 아끼려고 야후를 먼저 쓴다."""
+        def kiwoom():
+            if not self.io:
+                return None
+            p = self._get(f"candles:{ex}:{sym}:{pages}", lambda: self._kiwoom_candles(sym, ex, pages), ttl=CANDLE_CACHE_SEC,
+                          quiet_errors=True)
+            r = (p or {}).get("result_list")
+            return r if isinstance(r, list) and r else None
+        def yahoo():
+            return self._get(f"yahoo:{sym}", lambda: yahoo_daily(sym), ttl=CANDLE_CACHE_SEC, outside_quiet=True,
+                             quiet_errors=True)
+        order = [(yahoo, "야후"), (kiwoom, "키움")] if prefer_yahoo else [(kiwoom, "키움"), (yahoo, "야후 (키움 일봉 대신)")]
+        for fn, name in order:
+            rows = fn()
+            if rows:
+                if name.startswith("야후") and self.io and not prefer_yahoo:
+                    self.candle_fallback.add(sym)
+                return rows, name
+        self.candle_missing.add(sym)
         fp = ROOT / "qt" / f"{sym.lower()}_daily.json"
         try:
             rows = json.loads(fp.read_text()).get("result_list")
@@ -172,6 +213,7 @@ class Broker:
         if not self.io or not market_open():
             return None
         def run():
+            self._throttle()
             q = self.io._cli("orderbooks", "list", "--exchange", ex, "--code", sym)
             if q.get("stk_cd") != sym or str(q.get("dt", "")) != ny_now().strftime("%Y%m%d"):
                 return None
@@ -703,7 +745,10 @@ class Collector:
 
     def get(self, refresh=False):
         with self.lock:
+            if refresh and time.time() - getattr(self, "_last_refresh", 0) < 30:
+                refresh = False                                         # 새로고침 연타 방지: 30초 안에 다시 누르면 받아 둔 값
             if refresh:
+                self._last_refresh = time.time()
                 for b in self.brokers.values():
                     b.clear()
                 self.detail_cache.clear()
@@ -712,6 +757,8 @@ class Collector:
             return self.data
 
     def collect(self):
+        for b in self.brokers.values():                                 # 일봉 상황 요약은 매번 새로
+            b.candle_fallback, b.candle_missing = set(), set()
         out = {"generated_kst": datetime.now().astimezone().strftime("%Y-%m-%d %H:%M:%S"),
                "ny": ny_now().strftime("%Y-%m-%d %H:%M (%a)"), "market_open": market_open(), "accounts": []}
         for key, label, path in ACCOUNTS:
@@ -740,6 +787,7 @@ class Collector:
         acc = {"key": key, "label": label, "profile": gl.get("profile"), "config": str(path),
                "arm": read_arm(gl.get("arm_file", "")), "stop": stop_file.exists() or (ROOT / "STOP").exists(),
                "cash_usd": cash, "journal_error": jn["error"], "strategies": [], "pairs": [], "errors": br.errors,
+               "notes": [],
                "holdings": []}
         objs = {}
         try:
@@ -810,6 +858,7 @@ class Collector:
                 acc["holdings"].append({"symbol": sym, "qty": int(f(r.get("poss_qty"), 0) or 0),
                                         "avg": f(r.get("frgn_stk_book_uv")), "now": f(r.get("now_pric")),
                                         "eval": f(r.get("evlt_amt")), "pl": f(r.get("pl_amt")), "pl_rt": f(r.get("pl_rt"))})
+        acc["notes"] = br.candle_summary()
         if key == "bin":
             acc["nq30"] = self.nq30()
         return acc
@@ -1028,11 +1077,9 @@ class Collector:
             kind = kind_of(sid, sc, st)
             sym = str(sc.get("symbol", "")).upper()
             if sym not in price_cache:
-                rows, src = br.candles(sym, sc.get("exchange", "NASDAQ"), pages=3)
+                rows, src = br.candles(sym, sc.get("exchange", "NASDAQ"), pages=3, prefer_yahoo=True)
                 fresh = src.startswith("키움") or src.startswith("야후")
                 price_cache[sym] = (_closes_map(rows) if (rows and fresh) else {}, src)
-                if fresh and br.io and src.startswith("키움"):
-                    time.sleep(0.2)                                     # 키움 호출 간격
             closes, src = price_cache[sym]
             if not closes:
                 missing.append(sym)
@@ -1081,7 +1128,7 @@ class Collector:
                "realized_total": f(sum((Decimal(str(x["pnl"] or 0)) for x in rz["days"]), Decimal(0))), "realized_since": rz["since"],
                "realized_month": f(r_month), "realized_month_sells": r_month_n,
                "prev": max([m for m in ms if m < month], default=None), "next": min([m for m in ms if m > month], default=None),
-               "errors": list(br.errors)}
+               "errors": []}
         self.detail_cache[("pnl",) + ck] = (time.time(), out)
         return out
 
