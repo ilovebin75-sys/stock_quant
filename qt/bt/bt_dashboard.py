@@ -189,7 +189,7 @@ def signal_fast(key, rows, j, d, price, fast, slow, bull_since, want_hlc):
 
 
 # ----------------------------------------------------------------------------- 시뮬레이션 (전략 하나)
-def simulate(st, sc, bars, start, end, sig=None, vix=None, long_started_from=None, key=None, sig_key=None):
+def simulate(st, sc, bars, start, end, sig=None, vix=None, long_started_from=None, key=None, sig_key=None, init_shares=0):
     """st: 전략 객체, bars: 이 종목 일봉, sig: (신호 종목 일봉, rows) — 롱숏용. 기간(start~end) 동안 보유 0주에서 시작."""
     p = sc.get("params", {}) or {}
     fx = D(str(p.get("fx_krw_per_usd", "1400")))
@@ -210,6 +210,9 @@ def simulate(st, sc, bars, start, end, sig=None, vix=None, long_started_from=Non
     in_mkt, peak_cost, first_buy, skipped = 0, D(0), None, 0
     days = [b for b in bars if start <= b["d"] <= end]
     prev_d = None
+    if init_shares and days:                                             # 초기 보유: 첫날 시가에 들고 시작 (그 금액도 투입으로 셈)
+        shares, cost = int(init_shares), days[0]["o"] * int(init_shares)
+        ever_bought = True
     vix_sorted = sorted(vix.items()) if vix else []
 
     def vix_hist_before(dd):
