@@ -64,6 +64,17 @@ class ProStrategy(BaseStrategy):
         f, s = t.get("ema_fast"), t.get("ema_slow")
         return None if f is None or s is None else f > s
 
+    def _price_ok(self, ctx):
+        """[2026-12-06] params.price_filter=true 면 매수 조건을 좁힌다 (기본 꺼짐 = 예전과 같음).
+        롱: 신호 종목 현재가 > EMA빠름 > EMA느림   |   숏: 현재가 < EMA빠름 <= EMA느림.  현재가 = 신호 종목 호가 중간값(엔진이 EMA 계산에 쓴 값)."""
+        if self._p("price_filter", False) is not True:
+            return True
+        t = ctx.trend or {}
+        px, f = t.get("signal_price"), t.get("ema_fast")
+        if px is None or f is None:
+            return False                                              # 데이터 없으면 사지 않음
+        return px > f if self.long_side else px < f
+
     def _buy_qty(self, ctx):
         """매수 수량. params.a_budget_krw 가 있으면 '그 금액(원) 안에서 살 수 있는 최대 주수'(매도1호가 x 환율 기준, 소수점 버림),
         없으면 고정 a_qty. 1주도 못 사면 qty 0 + BUDGET_BELOW_ONE_SHARE 표시 (엔진이 주문을 건너뛰고 아침 리포트에 알림)."""
@@ -95,6 +106,8 @@ class ProStrategy(BaseStrategy):
         if bull == self.long_side:                                    # 이 종목을 사야 하는 날
             if not self.long_side and not getattr(ctx, "long_started", True):
                 return plans                                          # [2026-11-23] 롱으로 시작: 롱이 처음 사기 전까지 인버스 매수 없음
+            if not self._price_ok(ctx):
+                return plans                                          # [2026-12-06] price_filter: 현재가가 EMA 빠른선 바깥쪽이 아니면 그날 매수 없음 (전환은 그대로)
             a = (ctx.ask * dec(self._p("a_ref_multiplier", "1.10"), "A_MULT")).quantize(CENT, rounding=ROUND_HALF_UP)
             qty, note = self._buy_qty(ctx)
             plans.append(OrderPlan("A", "BUY", qty, "LOC", a, note))
@@ -115,6 +128,8 @@ class ProStrategy(BaseStrategy):
             name = self.label + ("_SIGNAL_DATA_UNAVAILABLE" if bull is None else "_SIGNAL_BULL" if bull else "_SIGNAL_BEAR")
             if bull is False and not self.long_side and not getattr(ctx, "long_started", True):
                 name = self.label + "_WAIT_LONG_FIRST"                  # 하락 신호지만 롱이 아직 시작 전이라 인버스 매수 대기
+            if bull is not None and bull == self.long_side and self._p("price_filter", False) is True and not self._price_ok(ctx):
+                name = self.label + "_PRICE_FILTER_NO_BUY"            # 신호 방향은 맞지만 현재가가 EMA 빠른선 안쪽이라 오늘 매수 없음
             out.append({"signal": name, "ema_fast": None if bull is None else str(t["ema_fast"].quantize(CENT)),
                         "ema_slow": None if bull is None else str(t["ema_slow"].quantize(CENT)),
                         "action": None if bull is None else ("BUY" if bull == self.long_side else "SELL_ALL")})

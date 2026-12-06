@@ -192,6 +192,42 @@ class SchdQldNoexitTest(unittest.TestCase):
         self.assertTrue(st.wants_trend(self._ctx("0.5", "0.3", h=10, m=0)))   # 아침 B 판단에도 MACD 필요
 
 
+class NvdaPriceFilterTest(unittest.TestCase):
+    """[2026-12-06] NVDA 롱숏 price_filter: 롱은 현재가>EMA10>EMA20, 숏은 현재가<EMA10<=EMA20 일 때만 매수. 전환·익절은 그대로."""
+    def _st(self, sid, on=True):
+        sc = json.loads((ROOT / "qt_config_k2.json").read_text())["strategies"][sid]
+        sc = {**sc, "enabled": True, "params": {**sc["params"], "price_filter": on, "tp_enabled": True, "tp_multiplier": "1.20"}}
+        sc.pop("wait_for_long", None)
+        return load_strategy(sid, sc)
+
+    def _ctx(self, f, s, px, shares=0, avg="0", ask="100.00"):
+        from datetime import datetime
+        from decimal import Decimal as D
+        from qt.core.common import NY
+        from qt.core.types import Ctx
+        now = datetime(2026, 12, 7, 15, 35, tzinfo=NY)
+        return Ctx(now_ny=now, session_open=now.replace(hour=9, minute=30), session_close=now.replace(hour=16, minute=0),
+                   cycle_no=1, cycle_day=1, filled_sells_this_cycle=0, filled_slots_today=set(), ever_bought=True,
+                   shares=shares, avg_cost=D(avg), ask=D(ask), bid=D(ask), last_price=D(ask),
+                   trend={"ema_fast": D(f), "ema_slow": D(s), "signal_price": D(px)}, history_rows=[], existing_slots_today=set())
+
+    def slots(self, sid, *a, **k):
+        return [p.slot for p in self._st(sid, k.pop("on", True)).plan_orders(self._ctx(*a, **k))]
+
+    def test_long(self):
+        self.assertEqual(self.slots("nvda_pro", "150", "145", "155", ask="155.00"), ["A"])   # 155 > 150 > 145
+        self.assertEqual(self.slots("nvda_pro", "150", "145", "149", ask="149.00"), [])      # 상승이지만 현재가 < EMA10 -> 매수 없음
+        self.assertEqual(self.slots("nvda_pro", "150", "145", "149", ask="149.00", on=False), ["A"])   # 필터 끄면 예전처럼 매수
+
+    def test_short(self):
+        self.assertEqual(self.slots("nvdd_pro", "145", "150", "140", ask="20.00"), ["A"])    # 140 < 145 <= 150
+        self.assertEqual(self.slots("nvdd_pro", "145", "150", "146", ask="20.00"), [])       # 하락이지만 현재가 > EMA10 -> 매수 없음
+
+    def test_flip_and_take_profit_unchanged(self):
+        self.assertEqual(self.slots("nvda_pro", "145", "150", "146", shares=3, avg="150", ask="146.00"), ["X"])   # 하락 전환: 롱 전량 매도
+        self.assertEqual(self.slots("nvdd_pro", "145", "150", "146", shares=10, avg="20", ask="24.00"), ["S"])    # 24 >= 20x1.20 익절 전량
+
+
 if __name__ == "__main__":
     unittest.main()
 
@@ -452,10 +488,11 @@ class NvdaProTest(unittest.TestCase):
     def plans(self, sid, *a, **k):
         return [(p.slot, p.side, p.qty) for p in self._st(sid).plan_orders(self._ctx(*a, **k))]
 
-    def test_no_take_profit(self):
+    def test_take_profit_follows_config(self):
+        """[2026-12-06] 익절 켬(평단 x1.20 전량). 설정에서 tp_enabled=false 면 예전처럼 익절 없음."""
         for sid in ("nvda_pro", "nvdd_pro"):
-            self.assertEqual(self.plans(sid, 11, 0, 2, "100.00", "200.00"), [])        # 평단 2배여도 익절 없음
-        self.assertIn("익절 없음", self._st("nvda_pro").sell_status(2, __import__("decimal").Decimal("100"), 0))
+            on = json.loads((ROOT / "qt_config_k2.json").read_text())["strategies"][sid]["params"].get("tp_enabled") is not False
+            self.assertEqual(self.plans(sid, 11, 0, 2, "100.00", "200.00"), [("S", "SELL", 2)] if on else [])   # 평단 2배
 
     def test_budget_350k_and_pause(self):
         self.assertEqual(self.plans("nvda_pro", 15, 35, 0, "0", "200.00"), [("A", "BUY", 1)])   # 28만원 -> 1주
