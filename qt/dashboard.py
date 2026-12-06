@@ -671,7 +671,10 @@ def summarize(sid, sc, st, kind):
     if kind == "longshort":
         long_side = getattr(st, "long_side", True)
         add("전략 유형", f"롱숏 전환 ({'롱' if long_side else '숏'} 쪽) · 신호 {st.signal_symbol} EMA{st.ema_fast}/EMA{st.ema_slow}")
-        add("매수 조건", (f"EMA{st.ema_fast} > EMA{st.ema_slow} (상승)" if long_side else f"EMA{st.ema_fast} ≤ EMA{st.ema_slow} (하락/중립)")
+        pf = p.get("price_filter") is True                           # [2026-12-06] 현재가가 EMA 빠른선 바깥일 때만 매수
+        add("매수 조건", ((f"{st.signal_symbol} 현재가 > EMA{st.ema_fast} > EMA{st.ema_slow} (상승)" if pf else f"EMA{st.ema_fast} > EMA{st.ema_slow} (상승)")
+                         if long_side else
+                         (f"{st.signal_symbol} 현재가 < EMA{st.ema_fast} ≤ EMA{st.ema_slow} (하락)" if pf else f"EMA{st.ema_fast} ≤ EMA{st.ema_slow} (하락/중립)"))
             + f"인 날 매일 LOC 매수 @ 매도호가 × {p.get('a_ref_multiplier', '1.10')}"
             + (f" · 롱 우선 시작 {p.get('long_first_from')}부터" if p.get("long_first") else "")
             + (f" · 롱({sc.get('wait_for_long')})이 한 번 산 뒤부터" if sc.get("wait_for_long") else ""))
@@ -684,7 +687,7 @@ def summarize(sid, sc, st, kind):
         else:
             amt = f"{p.get('a_qty', 2)}주 고정"
         add("1회 주문 금액", amt)
-        add("사이클", "없음 — 신호가 유지되는 동안 매일 1회 매수")
+        add("사이클", "없음 — 신호가 유지되는 동안 매일 1회 매수" + (" (현재가가 EMA 빠른선 안쪽인 날은 건너뜀, 전환은 그대로)" if pf else ""))
         add("익절", "없음 (tp_enabled=false)" if p.get("tp_enabled") is False else
             f"장중 5분마다 매도호가 ≥ 평단 × {p.get('tp_multiplier', '1.12')} 이면 보유 전량 · 익절한 날은 이후 매수/전환 없음")
         ex = f"반대 신호가 나온 날 보유 전량 매도 @ 매수호가 × {p.get('flip_sell_multiplier', '0.97')}"
