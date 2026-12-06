@@ -424,7 +424,8 @@ def main(argv=None):
     out = {"generated_kst": datetime.now().astimezone().strftime("%Y-%m-%d %H:%M"), "periods": list(PERIODS),
            "assumptions": ["지금 설정값 그대로, 기간마다 보유 0주에서 시작", "일봉으로 체결 판정 (지정가는 고가/저가, LOC는 종가)",
                            "수수료 0.25%, 현금은 충분하다고 가정, 배당·세금 미반영", "롱 우선 시작은 기간 시작일부터 적용"],
-           "accounts": prev.get("accounts", {}), "data": prev.get("data", {})}
+           "accounts": prev.get("accounts", {}), "data": prev.get("data", {}),
+           "pairs": prev.get("pairs", {}), "groups": prev.get("groups", {})}   # 일부만 다시 계산해도 나머지 결과는 유지
     only_ids = {x for x in a.ids.split(",") if x}
     vix = load_vix()
     for acct, path in CONFIGS.items():
