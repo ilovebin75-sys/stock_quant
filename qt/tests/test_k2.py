@@ -436,10 +436,14 @@ class TslaTslsProTest(unittest.TestCase):
         c = replace(c, ask=D("25.00"), bid=D("25.00"))                                                     # TSLS $25 -> 400/25 = 16주
         self.assertEqual([(p.slot, p.qty) for p in st.plan_orders(c)], [("A", 16)])
 
-    def test_take_profit_115(self):
+    def test_take_profit_follows_config(self):
+        """익절 = 평단 x 설정 tp_multiplier (2026-12-07 1.15 -> 1.08) 에 닿으면 보유 전량."""
+        from decimal import Decimal as D
         for sid in ("tsla_pro", "tsls_pro"):
-            self.assertEqual(self.plans(sid, 11, 0, 2, "300.00", "345.00"), [("S", "SELL", 2, "345.00")])
-            self.assertEqual(self.plans(sid, 11, 0, 2, "300.00", "344.99"), [])
+            m = D(json.loads((ROOT / "qt_config_k2.json").read_text())["strategies"][sid]["params"]["tp_multiplier"])
+            tgt = (D("300.00") * m).quantize(D("0.01"))
+            self.assertEqual(self.plans(sid, 11, 0, 2, "300.00", str(tgt)), [("S", "SELL", 2, str(tgt))])
+            self.assertEqual(self.plans(sid, 11, 0, 2, "300.00", str(tgt - D("0.01"))), [])
 
 
 class TslaPauseSameAsQqqmTest(unittest.TestCase):
