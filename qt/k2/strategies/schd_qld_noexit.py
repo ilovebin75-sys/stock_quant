@@ -1,7 +1,7 @@
 """[k2 2026-12-05] SCHD_QLD_NOEXIT (옛 이름 schd_qld_new) — bin nvda_qld_new 규칙에서 전량 청산을 뺀 것을 k2 QLD 전략(qld.py) 위에 얹은 SCHD 전략.
 기본 규칙은 k2 qld.py 와 같다: 20거래일 사이클, A(마감 30~10분 전 LOC 매도1호가 x1.10, 익절가-$0.01 이하),
 B(2회차부터 09:45 NY 이후 평단-$1 지정가), 수량 = order_budget_krw 안의 최대 주수,
-익절 S = 평단 x tp_multiplier(이 전략 1.30) 에 보유 20%(사이클당 1회, 5주 미만이면 없음),
+익절 S = 평단 x tp_multiplier(이 전략 1.15, 2026-12-06 1.30에서 변경) 에 보유 20%(사이클당 1회, 5주 미만이면 없음),
 전량 청산 X 는 쓰지 않는다 (2026-12-05 Kevin 요청, 설정 params.exit_enabled=false).
 
 추가 규칙 — MACD 구간 매수 (params.macd_gate, 기본 켜짐; false 면 k2 qld 와 같다):

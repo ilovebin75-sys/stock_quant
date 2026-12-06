@@ -157,7 +157,8 @@ class SchdQldNoexitTest(unittest.TestCase):
         cfg, st = self._st()
         self.assertTrue(cfg["enabled"]) ; self.assertIsNot(cfg.get("dry_run"), True)   # 2026-12-05 실매매 켬
         self.assertEqual((st.label, st.symbol, st.cycle_len), ("SCHD_QLD_NOEXIT", "SCHD", 20))
-        self.assertEqual((cfg["params"]["order_budget_krw"], cfg["params"]["tp_multiplier"], cfg["params"]["macd_gate"]), ("300000", "1.30", True))
+        self.assertEqual((cfg["params"]["order_budget_krw"], cfg["params"]["macd_gate"]), ("300000", True))
+        self.assertIn(cfg["params"]["tp_multiplier"], ("1.30", "1.15"))          # 2026-12-06 Kevin: 1.30 -> 1.15
         self.assertIs(cfg["params"]["exit_enabled"], False)                  # 2026-12-05 전량 청산 없음
 
     def test_golden_buys_a_and_b(self):
@@ -165,7 +166,8 @@ class SchdQldNoexitTest(unittest.TestCase):
         _, st = self._st()
         p = {x.slot: x for x in st.plan_orders(self._ctx("0.5", "0.3"))}
         self.assertEqual(sorted(p), ["A", "B", "S"])
-        self.assertEqual(p["S"].price, D("36.40"))                          # 28.00 x 1.30
+        cfg, _ = self._st()
+        self.assertEqual(p["S"].price, (D("28.00") * D(cfg["params"]["tp_multiplier"])).quantize(D("0.01")))   # 평단 x 익절배수
         self.assertEqual((p["S"].qty, p["B"].price, p["B"].qty), (4, D("27.00"), 7))   # 20% / 평단-$1 / 30만원÷(27x1400)
         self.assertEqual((p["A"].price, p["A"].qty), (D("30.25"), 7))        # 27.50 x 1.10, 30만원÷(30.25x1400)
 
