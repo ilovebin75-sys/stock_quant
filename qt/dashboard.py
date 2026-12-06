@@ -513,7 +513,8 @@ def runner_signals(path, max_bytes=8_000_000):
                 continue
             for sg in r.get("signals") or []:
                 name = str(sg.get("signal", ""))
-                if "_SIGNAL_" in name or name.endswith("_WAIT_LONG_FIRST") or "_PAUSED" in name:
+                if ("_SIGNAL_" in name or name.endswith("_WAIT_LONG_FIRST") or "_PAUSED" in name
+                        or name.endswith("_PRICE_FILTER_NO_BUY")):
                     out[sid] = {"signal": name, "ema_fast": f(sg.get("ema_fast"), 2), "ema_slow": f(sg.get("ema_slow"), 2),
                                 "action": sg.get("action"), "day": m.group(1) if m else None,
                                 "day_approx": not m}
@@ -1000,6 +1001,11 @@ class Collector:
         # 실행기의 마지막 실제 판정
         eng = (getattr(self, "engine_sig", {}) or {})
         e = eng.get(lid) or eng.get(shid)
+        e_filter_side = None
+        if (eng.get(lid) or {}).get("signal", "").endswith("_PRICE_FILTER_NO_BUY"):
+            e, e_filter_side = eng[lid], "LONG"
+        elif (eng.get(shid) or {}).get("signal", "").endswith("_PRICE_FILTER_NO_BUY"):
+            e, e_filter_side = eng[shid], "SHORT"
         if e:
             nm = e["signal"]
             e = {**e, "state": ("PAUSED" if "_PAUSED" in nm else "WAIT" if nm.endswith("_WAIT_LONG_FIRST")
@@ -1007,6 +1013,8 @@ class Collector:
                  "long_first": nm.endswith("_LONG_FIRST") and "_SIGNAL_BULL" in nm}
             if (eng.get(shid) or {}).get("signal", "").endswith("_WAIT_LONG_FIRST"):
                 e["state"] = "WAIT"
+            if e_filter_side:
+                e["state"], e["filtered"] = e_filter_side, True
         p["engine"] = e
         use_engine = bool(e) and (not sigv or sigv.get("stale"))
         old_series = (sigv or {}).get("series") if sigv and sigv.get("stale") else None
@@ -1032,6 +1040,8 @@ class Collector:
                     "WAIT": f"하락 신호지만 롱({ls})이 아직 한 번도 사지 않아 숏({ss}) 매수 대기",
                     "PAUSED": f"정지·홀딩 — {sig} 1주가 예산 초과, 보유 {ls} 홀딩",
                     "NODATA": "실행기도 신호를 못 만듦"}[st_]
+            if e.get("filtered"):
+                text += " — 단, price_filter: 현재가가 EMA 빠른선 안쪽이라 그날 매수 없음 (전환 매도는 그대로)"
             text += f" · 실행기 마지막 판정 {eday} 장 마감 전 기준"
         elif not sigv:
             state, text = "NODATA", "신호 데이터 없음 (일봉 조회 실패 또는 부족)"
@@ -1047,6 +1057,18 @@ class Collector:
             state, text = "WAIT", f"하락 신호지만 롱({ls})이 아직 한 번도 사지 않아 숏({ss}) 매수 대기"
         else:
             state, text = "SHORT", f"하락/중립 신호 — {ss} 매수 / {ls} 보유분 전량 매도"
+        pf = params.get("price_filter") is True
+        p["price_filter"] = pf
+        p["filter_block"] = bool(use_engine and e and e.get("filtered"))
+        if pf and not use_engine and sigv and not sigv.get("stale") and state in ("LONG", "SHORT") and sigv.get("price") is not None:
+            px, efv = sigv["price"], sigv["ema_fast"]
+            inside = (px <= efv) if state == "LONG" else (px >= efv)
+            if inside:
+                p["filter_block"] = True
+                side_sym = ls if state == "LONG" else ss
+                text += (f" — 단, price_filter: {sig} {'현재가' if sigv.get('live') else '종가'} ${px:,.2f} 가 EMA{ref.ema_fast} ${efv:,.2f} "
+                         f"{'아래' if state == 'LONG' else '위'}라 오늘은 {side_sym} 매수 없음 (보유·전환 매도는 그대로). "
+                         f"{sig} 가 ${efv:,.2f} {'보다 높아야' if state == 'LONG' else '보다 낮아야'} 다시 매수")
         p["state"], p["action_text"], p["forced_long"] = state, text, forced
         if e and not use_engine and e["state"] != state and not (state == "LONG" and e["state"] == "LONG"):
             p["engine_note"] = (f"참고: 실행기 마지막 판정({eday})은 {STATE_TXT.get(e['state'], e['state'])} — 그 뒤 종가로 신호가 바뀌었거나 "

@@ -301,6 +301,7 @@ function pairCard(a,p){
     <div class="sig ${p.enabled?p.state:'NODATA'}">${p.enabled?'':(p.state==='NODATA'?'꺼짐 · ':'꺼짐 · 신호 ')}${p.state==='NODATA'?'신호 자료 없음':(STATE_LABEL[p.state]||p.state)}${p.state==='LONG'?' · '+esc(p.long_symbol):p.state==='SHORT'?' · '+esc(p.short_symbol):''}</div>
     <div class="row"><span>EMA${p.ema_fast} / EMA${p.ema_slow}</span><span>${num(s.ema_fast,2)} / ${num(s.ema_slow,2)}</span></div>
     ${s.engine?`<div class="row"><span class="sub">실행기 판정</span><span class="sub">${esc((p.engine||{}).day?p.engine.day.slice(4,6)+'/'+p.engine.day.slice(6):'-')} 마감 전 기준</span></div>`:''}
+    ${p.filter_block?`<div class="row"><span class="pill p-warn">price_filter: 오늘 매수 없음</span></div>`:(p.price_filter?`<div class="row"><span class="sub">price_filter 켜짐</span></div>`:'')}
     <div class="row"><span class="sub">빠른선−느린선</span><span class="${cls(s.gap_pct)}">${pct(s.gap_pct)}</span></div>
     <div class="row"><span class="sub">전환가</span><span>${s.flip_price!=null?`${usd(s.flip_price)} <span class="sub">(${pct(s.flip_dist_pct)})</span>`:'<span class="sub">키움 일봉 받으면 표시</span>'}</span></div>
     <div class="legs" style="margin-top:8px">${legs}</div></div>`;
