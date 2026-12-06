@@ -776,7 +776,7 @@ class K2ManualSellTest(unittest.TestCase):
         shorts = [k for k in cfg if k.endswith("_pro") and cfg[k].get("wait_for_long")]
         self.assertGreaterEqual(len(shorts), 10)       # [2026-12-06] nvdd_pro·orcs_pro 는 기다림 없이 바로 시작(wait_for_long 제거)
         for sid in shorts:
-            s = {**cfg[sid], "enabled": True}
+            s = {**cfg[sid], "enabled": True, "params": {**cfg[sid]["params"], "price_filter": False}}   # 이 테스트는 '롱 먼저' 규칙만 본다
             db = Path(tempfile.mkdtemp()) / "j.sqlite3"
             journal.initialize(db)
             tr = FakeTransport()

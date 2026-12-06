@@ -10,7 +10,8 @@ from qt.bt.bt_pro_real import adjust
 from qt.bt.bt_pro_pause_approx import load_kiwoom
 
 FEE, FX, BUDGET = 0.0025, 1400.0, 350000.0
-SAME_DAY_EMA = True   # [2026-12-06] 엔진 compute_ema_signal 과 같게: 오늘 현재가를 EMA 에 포함
+SAME_DAY_EMA = True
+EF, ES = 10, 20          # EMA 빠름/느림 (PLTR 은 12/30)   # [2026-12-06] 엔진 compute_ema_signal 과 같게: 오늘 현재가를 EMA 에 포함
 
 
 def ema_prev(closes, n):
@@ -25,11 +26,11 @@ def ema_prev(closes, n):
 def run(L, S, start, end, filt, tp):
     s_by = {d: (o, h, l, c) for d, o, h, l, c in S}
     lc = [r[4] for r in L]
-    e10, e20 = ema_prev(lc, 10), ema_prev(lc, 20)
+    e10, e20 = ema_prev(lc, EF), ema_prev(lc, ES)
     pos = {"L": [0, 0.0], "S": [0, 0.0]}            # 수량, 원가
     real, peak, worst, rows = 0.0, 0.0, 0.0, []
     cnt = {"L_buy": 0, "S_buy": 0, "flip": 0, "L_tp": 0, "S_tp": 0, "skip": 0}
-    for i in range(21, len(L)):
+    for i in range(ES + 1, len(L)):
         d, o, h, l, c = L[i]
         if d < start or d > end or d not in s_by:
             continue
