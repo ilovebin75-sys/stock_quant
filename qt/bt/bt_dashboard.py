@@ -42,7 +42,7 @@ FEE = D("0.0025")
 PERIODS = {"2025": (date(2025, 1, 1), date(2025, 12, 31)), "2026": (date(2026, 1, 1), date(2026, 12, 31)),
            "2025~2026": (date(2025, 1, 1), date(2026, 12, 31))}
 CONFIGS = {"bin": ROOT / "qt_config.json", "k2": ROOT / "qt_config_k2.json"}
-WINDOW = 420                                    # 지표 계산에 쓰는 이전 봉 수
+WINDOW = 320                                    # 지표 계산에 쓰는 이전 봉 수 (200일선 + EMA 수렴 여유)
 
 
 # ----------------------------------------------------------------------------- 일봉
@@ -142,10 +142,13 @@ _SIGBASE = {}
 
 
 def trend_cached(key, rows, i, d):
-    k = (key, i)
-    if k not in _TREND:
-        _TREND[k] = compute_trend(rows[max(0, i - WINDOW):i], d, max_stale_days=10)
-    return _TREND[k]
+    """같은 종목·같은 날 지표는 한 번만 계산. 메모리를 아끼려고 종목마다 '마지막 하루'만 들고 있는다."""
+    hit = _TREND.get(key)
+    if hit and hit[0] == i:
+        return hit[1]
+    t = compute_trend(rows[max(0, i - WINDOW):i], d, max_stale_days=10)
+    _TREND[key] = (i, t)
+    return t
 
 
 def signal_fast(key, rows, j, d, price, fast, slow, bull_since, want_hlc):
@@ -467,6 +470,7 @@ def main(argv=None):
             sc = S[sid]
             if str(sc.get("module", sid)).endswith("nq60"):
                 continue
+            _SIGBASE.clear(); _TREND.clear()
             sym = str(sc["symbol"]).upper()
             bars = bars_of(sym)
             if not bars:
