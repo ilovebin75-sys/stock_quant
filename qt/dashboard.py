@@ -1218,6 +1218,47 @@ class Collector:
         return out
 
 
+# ----------------------------------------------------------------------------- 백테스트 결과 (qt.bt.bt_dashboard 가 만든 파일, 읽기만)
+BT_FILE = ROOT / "bt_dashboard_results" / "bt_dashboard.json"
+_bt_cache = {"mtime": None, "data": None}
+
+
+def bt_result(acct, sel):
+    """sel: 전략id | pair:롱:숏 | group:nq60"""
+    try:
+        mt = BT_FILE.stat().st_mtime
+    except OSError:
+        return {"missing": True, "file": str(BT_FILE)}
+    if _bt_cache["mtime"] != mt:
+        _bt_cache["data"], _bt_cache["mtime"] = json.loads(BT_FILE.read_text()), mt
+    d = _bt_cache["data"]
+    base = {"generated_kst": d.get("generated_kst"), "assumptions": d.get("assumptions", []), "periods_order": d.get("periods", [])}
+    if sel.startswith("pair:"):
+        _, lid, shid = sel.split(":", 2)
+        pr = (d.get("pairs", {}).get(acct, {}) or {}).get(f"{lid}:{shid or 'None'}") \
+            or (d.get("pairs", {}).get(acct, {}) or {}).get(f"{lid}:{shid}")
+        legs = {k: (d.get("accounts", {}).get(acct, {}) or {}).get(k) for k in (lid, shid) if k}
+        if not pr:
+            return {**base, "none": True}
+        data = {}
+        for k in (pr.get("long"), pr.get("short")):
+            if k and legs.get(k) and legs[k].get("symbol"):
+                data[legs[k]["symbol"]] = d.get("data", {}).get(legs[k]["symbol"])
+        return {**base, "kind": "pair", "periods": pr.get("periods", {}),
+                "legs": {k: {"symbol": (v or {}).get("symbol"), "error": (v or {}).get("error"),
+                             "periods": {pk: {x: pv.get(x) for x in ("pnl", "ret_pct", "peak_cost", "counts", "first_buy", "error")}
+                                         for pk, pv in ((v or {}).get("periods") or {}).items()}} for k, v in legs.items()},
+                "data": data}
+    if sel.startswith("group:"):
+        g = (d.get("groups", {}).get(acct, {}) or {}).get(sel.split(":", 1)[1])
+        return {**base, "kind": "group", "periods": (g or {}).get("periods", {})} if g else {**base, "none": True}
+    r = (d.get("accounts", {}).get(acct, {}) or {}).get(sel)
+    if not r:
+        return {**base, "none": True}
+    return {**base, "kind": "single", "error": r.get("error"), "periods": r.get("periods", {}),
+            "data": {r.get("symbol"): d.get("data", {}).get(r.get("symbol"))} if r.get("symbol") else {}}
+
+
 # ----------------------------------------------------------------------------- 웹 서버
 def make_handler(col, allowed_hosts=None):
     page = Path(__file__).with_name("dashboard.html")
@@ -1253,6 +1294,9 @@ def make_handler(col, allowed_hosts=None):
                 if u.path == "/api/data":
                     return self._send(200, json.dumps(col.get(refresh=q.get("refresh") == ["1"]), ensure_ascii=False, default=str),
                                       "application/json; charset=utf-8")
+                if u.path == "/api/bt":
+                    return self._send(200, json.dumps(bt_result(q.get("acct", [""])[0], q.get("id", [""])[0]),
+                                                      ensure_ascii=False, default=str), "application/json; charset=utf-8")
                 if u.path == "/api/pnl":
                     return self._send(200, json.dumps(col.pnl(q.get("acct", [""])[0], (q.get("month") or [None])[0]),
                                                       ensure_ascii=False, default=str), "application/json; charset=utf-8")
