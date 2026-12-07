@@ -333,7 +333,8 @@ function nq30Card(a, n){
   return `<div class="card ${stopped?'off':''} ${SEL===a.key+'|group:nq30'?'sel':''}" data-sel="${a.key}|group:nq30">
     <div class="t"><span class="name">NQ30 (별도 프로그램)</span><span class="pill ${stopped?'p-warn':(n.arm.valid?'p-on':'p-off')}">${stopped?'정지':(n.arm.valid?'실주문':'미리보기')}</span></div>
     <div class="sub">~/nq30_quant · RSI·MACD·일목 단계형 B1~B3 / S1~S3</div>
-    <div class="row"><span>보유 종목</span><span>${held.length? held.map(p=>p.symbol+' '+p.shares+'주').join(', ') : '없음'}</span></div></div>`;
+    <div class="row"><span>보유 종목</span><span>${held.length? held.map(p=>p.symbol+' '+p.shares+'주').join(', ') : '없음'}</span></div>
+    ${nq30QtyLine(n)}</div>`;
 }
 
 function sw(acct, ids, on, label, small){                           // 읽기 전용: 켜짐/꺼짐 표시만
@@ -552,6 +553,35 @@ function nq60Detail(a){
   </div></div>`;
 }
 
+function nq30QtyLine(n){
+  const r=n.rules||{}, c=n.config||{}, bq=r.buy_qty||[], sq=r.sell_qty||[];
+  if (!bq.length) return '';
+  return `<div class="row"><span>수량</span><span>매수 B1·B2·B3 ${bq.join('·')}주 · 매도 S1·S2 ${sq[0]??'-'}·${sq[1]??'-'}주, S3 잔량</span></div>
+    ${c.max_new_b1_per_day?`<div class="row"><span>신규 진입</span><span>하루 최대 ${c.max_new_b1_per_day}종목</span></div>`:''}`;
+}
+function nq30QtyBox(n){
+  const r=n.rules||{}, c=n.config||{}, bq=r.buy_qty||[], sq=r.sell_qty||[];
+  if (r.error) return `<div class="box"><h4>매수·매도 수량</h4><div class="empty">코드에서 읽지 못함: ${esc(r.error)}</div></div>`;
+  if (!bq.length) return '';
+  const tot = bq.reduce((x,y)=>x+Number(y||0),0);
+  const cap = r.max_buy_usd ? `단, 단계 1번 매수 금액은 최대 ${usd(r.max_buy_usd)} — 비싼 종목은 이 금액 안에서 살 수 있는 수량만 사고, 0주면 그 단계는 사지 않고 기다림` : '';
+  return `<div class="box"><h4>매수·매도 수량 (live.py · strategy.py 기준)</h4>
+    <table><tr><th class="l">단계</th><th class="l">수량</th></tr>
+      <tr><td class="l">B1 매수 (신규 진입)</td><td class="l">${bq[0]}주</td></tr>
+      <tr><td class="l">B2 매수</td><td class="l">${bq[1]}주</td></tr>
+      <tr><td class="l">B3 매수</td><td class="l">${bq[2]}주</td></tr>
+      <tr><td class="l">S1 매도</td><td class="l">${sq[0]}주</td></tr>
+      <tr><td class="l">S2 매도</td><td class="l">${sq[1]}주</td></tr>
+      <tr><td class="l">S3 매도</td><td class="l">잔량 전부</td></tr>
+      <tr><td class="l">STOP · BRK</td><td class="l">전량</td></tr></table>
+    <div style="font-size:13px;line-height:1.7;margin-top:8px">
+      • 한 종목 최대 ${tot}주 (B1~B3 모두 샀을 때). 매도는 보유 수량까지만 — 예: B1만 샀으면 S1 1주로 끝<br>
+      ${c.max_new_b1_per_day?`• <b>신규 진입(B1)은 하루 최대 ${c.max_new_b1_per_day}종목</b> — 같은 날 신호가 더 나오면 시가총액 큰 순으로 ${c.max_new_b1_per_day}개만 사고 나머지는 다음 신호를 기다림. B2·B3 추가 매수와 매도는 이 제한 없음 (보유 종목 수 전체에 대한 상한은 없음)<br>`:''}
+      ${cap?`• ${cap}<br>`:''}
+      ${r.b1_max_price?`• 주가 ${usd(r.b1_max_price)} 넘는 종목은 신규 진입 안 함<br>`:''}
+      ${c.max_order_notional_usd?`• 주문 1건 한도 ${usd(c.max_order_notional_usd)}`:''}${c.reserve_usd?` · 주문가능 USD 중 ${usd(c.reserve_usd)}는 남겨 둠`:''}
+    </div></div>`;
+}
 function nq30Detail(n){
   const pos = n.positions||[];
   return `<div class="d-head"><h2>NQ30 (별도 프로그램, ~/nq30_quant)</h2>
@@ -561,6 +591,7 @@ function nq30Detail(n){
     <div class="box"><h4>진행 중 종목 (state.json, ${esc(n.state_mtime||'-')} 저장, 추적 ${n.tracked||0}종목)</h4>
     ${pos.length?`<table><tr><th class="l">종목</th><th>수량</th><th>평단</th><th>매수 단계</th><th>매도 단계</th><th>마지막 봉</th></tr>${pos.map(p=>`<tr><td class="l">${esc(p.symbol)}</td><td>${p.shares}</td><td>${usd(p.avg_cost)}</td><td>B${p.buy_stage}</td><td>${p.sell_stage?'S'+p.sell_stage:'-'}</td><td>${esc(p.last_date)}</td></tr>`).join("")}</table>`:'<div class="empty">없음</div>'}</div>
   </div><div>
+    ${nq30QtyBox(n)}
     <div class="box"><h4>규칙 요약 (README)</h4><div style="font-size:13px;line-height:1.7">
       • 대상: 그날 나스닥100 시총 상위 30 (1단계 신규 진입만)<br>
       • <b>B1</b> 종가 &lt; 구름 하단 + RSI(14) 31→30 이하 · <b>B2</b> 구름 아래 MACD 골든크로스 · <b>B3</b> 구름 상단 돌파 후 눌림<br>

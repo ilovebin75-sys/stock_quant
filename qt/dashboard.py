@@ -780,6 +780,37 @@ def summarize(sid, sc, st, kind):
     return out
 
 
+
+def nq30_rules():
+    """NQ30 실매매 수량·한도: strategy.py StrategyConfig 기본값 + live.py LIVE_CFG 덮어쓰기 (코드는 실행하지 않고 읽기만)."""
+    import ast
+    vals = {}
+    try:
+        for node in ast.parse((NQ30_DIR / "strategy.py").read_text()).body:
+            if isinstance(node, ast.ClassDef) and node.name == "StrategyConfig":
+                for s in node.body:
+                    if isinstance(s, ast.AnnAssign) and isinstance(s.target, ast.Name) and s.value is not None:
+                        try:
+                            vals[s.target.id] = ast.literal_eval(s.value)
+                        except Exception:
+                            pass
+        for node in ast.parse((NQ30_DIR / "live.py").read_text()).body:
+            if isinstance(node, ast.Assign) and any(isinstance(t, ast.Name) and t.id == "LIVE_CFG" for t in node.targets):
+                v = node.value
+                if isinstance(v, ast.Call):
+                    for kw in v.keywords:
+                        try:
+                            vals[kw.arg] = ast.literal_eval(kw.value)
+                        except Exception:
+                            pass
+                elif isinstance(v, ast.Dict):
+                    vals.update(ast.literal_eval(v))
+    except Exception as exc:
+        return {"error": str(exc)}
+    keys = ("buy_qty", "sell_qty", "max_buy_usd", "b1_max_price", "stop_loss_pct", "rsi_buy", "rsi_sell", "s3_line", "b25_qty")
+    return {k: (list(vals[k]) if isinstance(vals[k], tuple) else vals[k]) for k in keys if k in vals}
+
+
 class Collector:
     def __init__(self, use_broker=True):
         self.use_broker = use_broker
@@ -1105,6 +1136,7 @@ class Collector:
         stop = [n for n in ("STOP_NQ30", "STOP") if (NQ30_DIR / n).exists()] + (["~/stock_quant/STOP"] if (ROOT / "STOP").exists() else [])
         out["stop"] = stop
         out["arm"] = read_arm(NQ30_DIR / "nq30_arm.txt")
+        out["rules"] = nq30_rules()
         try:
             cfg = json.loads((NQ30_DIR / "kiwoom_config.json").read_text())
             out["config"] = {k: cfg.get(k) for k in ("profile", "exec_mode", "max_new_b1_per_day", "max_order_notional_usd",
