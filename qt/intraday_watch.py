@@ -20,7 +20,9 @@ from zoneinfo import ZoneInfo
 KST = ZoneInfo("Asia/Seoul")
 BASE = Path("~/stock_quant/qt/intraday").expanduser()
 KEEP_DAYS = 90   # 1분봉 보관 기간(일). 넘은 봉은 저장할 때 자동 삭제. 기록 CSV(signal/paper/delay)는 삭제 안 함
-SYMBOLS = {"NQ": "NQ=F", "KS11": "^KS11", "INV1X": "114800.KS", "INV2X": "252670.KS", "KODEX200": "069500.KS"}
+SYMBOLS = {"NQ": "NQ=F", "KS11": "^KS11", "INV1X": "114800.KS", "INV2X": "252670.KS", "KODEX200": "069500.KS",
+           "IXIC": "^IXIC", "NDX": "^NDX", "QQQ": "QQQ"}
+US_EXT = ("IXIC", "NDX", "QQQ")      # [2026-12-07] 나스닥 23시간 거래(미국 야간 21~04시 ET = 한국 11~18시) 관찰용, includePrePost=true
 UA = "Mozilla/5.0"          # 긴 브라우저 UA 는 야후가 429 로 막았다(2026-12-05 확인). 단순 UA 는 정상.
 
 
@@ -87,13 +89,13 @@ def save_store(name, rows):
     tmp.replace(d / (name + ".csv"))
 
 
-def fetch(symbol, rng="1d", retries=2):
+def fetch(symbol, rng="1d", retries=2, prepost=False):
     """query1/query2 를 번갈아 시도. 429 면 잠시 쉬고 재시도, 끝내 안 되면 RATE_LIMITED 로 알림."""
     last = None
     for k in range(retries):
         host = "query1" if k % 2 == 0 else "query2"
-        url = "https://%s.finance.yahoo.com/v8/finance/chart/%s?range=%s&interval=1m&includePrePost=false" % (
-            host, symbol.replace("^", "%5E"), rng)
+        url = "https://%s.finance.yahoo.com/v8/finance/chart/%s?range=%s&interval=1m&includePrePost=%s" % (
+            host, symbol.replace("^", "%5E"), rng, "true" if prepost else "false")
         try:
             out = subprocess.run(["curl", "-4", "-sS", "-L", "--max-time", "20", "-A", UA, url],
                                  capture_output=True, text=True, timeout=30)
@@ -112,7 +114,7 @@ def collect(names=None, now=None, rng="1d"):
     res = {}
     for name in (names or SYMBOLS):
         try:
-            rows = parse_yahoo(fetch(SYMBOLS[name], rng))
+            rows = parse_yahoo(fetch(SYMBOLS[name], rng, prepost=name in US_EXT))
         except Exception as exc:
             print("수집 실패 %s: %s" % (name, exc), file=sys.stderr)
             continue
@@ -284,7 +286,7 @@ def watch(once_per_day=True, poll=60, now_fn=None, sleeper=time.sleep):
             print("장 종료 - 종료")
             return
         if krx_open(now):
-            names = ["NQ"] + (["KS11", "INV1X", "INV2X", "KODEX200"] if now.minute % 5 == 0 else [])
+            names = ["NQ"] + (["KS11", "INV1X", "INV2X", "KODEX200", "IXIC", "NDX", "QQQ"] if now.minute % 5 == 0 else [])
             collect(names)
             nq, ks, inv = load_store("NQ"), load_store("KS11"), load_store("INV2X")
             for t0 in find_t0s(inv, now.date()):
