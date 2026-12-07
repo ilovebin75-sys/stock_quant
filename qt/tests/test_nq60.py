@@ -162,12 +162,14 @@ class NQ60UniverseTest(unittest.TestCase):
     def test_universe_excludes_other_k2_strategies(self):
         from qt.k2.nq60_scan import universe_of
         cfg = json.load(open(ROOT / "qt_config_k2.json"))
-        uni, excl = universe_of(["AAPL", "TSLA", "NVDA", "PLTR", "SPCX", "MSFT"], cfg, top_n=6)
-        nv = cfg["strategies"]["nvda_pro"].get("enabled")                               # [2026-12-06] NVDA 롱숏 켜면 NVDA 도 제외
-        self.assertEqual(uni, ["AAPL", "MSFT"] if nv else ["AAPL", "NVDA", "MSFT"])
-        self.assertEqual(excl, sorted(["PLTR", "SPCX", "TSLA"] + (["NVDA"] if nv else [])))
-        cfg["strategies"]["tsla_pro"]["enabled"] = False                                 # TSLA 롱숏을 끄면 NQ60 대상
-        self.assertIn("TSLA", universe_of(["AAPL", "TSLA"], cfg, top_n=2)[0])
+        top = ["AAPL", "TSLA", "NVDA", "PLTR", "SPCX", "MSFT"]
+        used = {str(v.get("symbol", "")).upper() for v in cfg["strategies"].values() if v.get("enabled") and v.get("group") != "nq60"}
+        uni, excl = universe_of(top, cfg, top_n=6)                                       # 켜진 k2 전략 종목은 제외 (설정 상태를 그대로 따름)
+        self.assertEqual(uni, [s for s in top if s not in used])
+        self.assertEqual(excl, sorted(s for s in top if s in used))
+        self.assertIn("SPCX", excl)                                                        # spcx_qld 는 켜져 있음
+        cfg["strategies"]["spcx_qld"]["enabled"] = False                                 # 끄면 NQ60 대상
+        self.assertIn("SPCX", universe_of(["AAPL", "SPCX"], cfg, top_n=2)[0])
 
     def test_ensure_config_adds_new_symbol(self):
         from qt.k2.nq60_scan import ensure_config

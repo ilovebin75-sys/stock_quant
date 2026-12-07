@@ -953,7 +953,9 @@ class OrderSummaryTest(unittest.TestCase):
         self.assertIn("| qld | QLD | B,S | 0 | 0 | 1 | 1 | 1 | ⚠", txt)               # B 취소·익절 소멸, 앱 주문 1건, 멈춤 기록 -> ⚠
         self.assertIn("| tqqq_qld | TQQQ | A | 0 | 0 | 1 | 0 |  | ⚠", txt)          # 키움 거절 -> ⚠
         self.assertIn("| tsla_pro | TSLA | A | 1 | 0 | 0 | 0 |  |\n", txt)        # 정상 -> 표시 없음
-        self.assertIn("| pltr_pro | PLTR | 없음 | 0 | 0 | 0 | 0 |", txt)
+        idle = next(k for k, v in cfg["strategies"].items() if v.get("enabled") and v.get("group") != "nq60"
+                    and k not in {i["strategy_id"] for i in intents})                    # 켜져 있지만 그날 주문이 없는 전략
+        self.assertIn(f"| {idle} | {cfg['strategies'][idle]['symbol']} | 없음 | 0 | 0 | 0 | 0 |", txt)
         self.assertIn("| nq60_amzn | AMZN | E | 1 | 0 | 0 | 0 |", txt)
         self.assertIn("| NQ60 소계 | - | 1건 | 1 | 0 | 0 | 0 |", txt); self.assertIn("| 합계 | | 5건 | 2 | 0 | 2 | 1 | 1 |", txt)
         self.assertIn("키움 거절", txt); self.assertIn("취소됨", txt); self.assertIn("가격 미도달", txt)
