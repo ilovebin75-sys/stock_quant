@@ -30,6 +30,11 @@ def _int(v):
         return 0
 
 
+def _okey(r):
+    """키움 주문내역 한 줄의 (주문일, 주문번호)"""
+    return (str(r.get("ord_dt", "")).strip(), str(r.get("ord_no", "")).strip())
+
+
 def _next_day(d):
     return (datetime.strptime(d, "%Y%m%d") + timedelta(days=1)).strftime("%Y%m%d")
 
@@ -78,23 +83,24 @@ def plan_stale(items, hist):
 
 
 def plan_unknown(items, hist, all_intents, now_ny):
-    known = {x["broker_order_no"] for x in all_intents if x["broker_order_no"]}
+    known = {(x["trading_day"], x["broker_order_no"]) for x in all_intents if x["broker_order_no"]}   # [2026-12-08] (거래일, 번호): 번호는 날짜마다 다시 매겨짐
     found = []
     for it in items:
         days = {it["trading_day"], _next_day(it["trading_day"])}
         want = "매수" if it["side"] == "BUY" else "매도"
         cands = [r for r in hist.get(it["symbol"], [])
                  if str(r.get("ord_dt", "")).strip() in days and want in str(r.get("slby_tp_nm", ""))
-                 and str(r.get("ord_no", "")).strip() not in known and _int(r.get("ord_qty")) == it["qty"]]
+                 and _okey(r) not in known and (it["trading_day"], str(r.get("ord_no", "")).strip()) not in known
+                 and _int(r.get("ord_qty")) == it["qty"]]
         found.append((it, cands))
     claims = {}
     for it, cands in found:
         for r in cands:
-            claims[str(r["ord_no"]).strip()] = claims.get(str(r["ord_no"]).strip(), 0) + 1
+            claims[_okey(r)] = claims.get(_okey(r), 0) + 1
     plans, warns = [], []
     for it, cands in found:
         key = it["intent_key"]
-        if len(cands) == 1 and claims[str(cands[0]["ord_no"]).strip()] == 1:
+        if len(cands) == 1 and claims[_okey(cands[0])] == 1:
             no = str(cands[0]["ord_no"]).strip()
             plans.append(dict(kind="unknown_link", it=it, new="ACKED", no=no,
                               text=f"{key}: 접수불명 -> 키움 주문번호 {no} 로 연결"))

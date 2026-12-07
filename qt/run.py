@@ -103,6 +103,20 @@ def main(argv=None):
             bad = bad or r.get("status") not in ("OK", "NO_ACTION")
     except Blocked as exc:
         reports.append({"status": "BLOCKED", "reason": str(exc), "broker_orders_sent": 0}); bad = True
+    if a.live and a.strategy == "all":                                   # [2026-12-08] 같은 전략이 연속 BLOCKED 이면 바로 텔레그램으로 알림 (조회/알림만, 실패해도 매매에 영향 없음)
+        try:
+            from .core import blocked_watch
+            wpath = blocked_watch.streak_path(gl.get("journal_path", "~/stock_quant/qt/state/journal.sqlite3"))
+            alerts = blocked_watch.update(wpath, reports, int(gl.get("blocked_alert_runs", blocked_watch.DEFAULT_THRESHOLD)))
+            if alerts:
+                from . import notify_telegram as tg
+                cfg_tg = tg.load_tg_cfg()
+                if cfg_tg:
+                    from .mail_report import account_label
+                    tg.send(cfg_tg, blocked_watch.format_alert(account_label(a.config), alerts))
+                    blocked_watch.mark_alerted(wpath, [x[0] for x in alerts])
+        except Exception:
+            pass
     print(json.dumps(reports, ensure_ascii=False, indent=2, default=str))
     sys.exit(2 if bad else 0)
 

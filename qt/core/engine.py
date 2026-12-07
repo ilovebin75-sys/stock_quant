@@ -107,12 +107,19 @@ def _session_over(ny, trading_day):
     return d > trading_day or (d == trading_day and ny.time() >= time(16, 30))
 
 
+def _dup_order_no(db, key, trading_day, ord_no):
+    """같은 거래일 안에서 이미 다른 주문이 쓴 주문번호인가. 키움 주문번호는 날짜마다 다시 매겨져서 날짜가 다르면 같은 번호여도 정상이다
+    ([2026-12-08] K2 qld 12/7 S 주문번호가 12/2 매수 번호와 같아 정상 주문이 UNKNOWN 으로 멈춘 사고)."""
+    return any(i["broker_order_no"] == ord_no and i["trading_day"] == trading_day and i["intent_key"] != key
+               for i in journal.intents(db))
+
+
 def reconcile(db, io, strategy, sc, ny):
     """읽기전용 대사: 브로커 주문내역 -> 저널 상태/체결 반영."""
     rows = io.orders(strategy)
     by_key = {(str(r.get("ord_dt", "")).strip(), str(r.get("ord_no", "")).strip()): r for r in rows}
     mine = journal.intents(db, strategy.strategy_id)
-    known = {it["broker_order_no"] for it in journal.intents(db) if it["broker_order_no"]}
+    known = {(it["trading_day"], it["broker_order_no"]) for it in journal.intents(db) if it["broker_order_no"]}   # [2026-12-08] 키움 주문번호는 날짜마다 다시 매겨짐 -> (거래일, 번호)
     for it in mine:
         if it["state"] not in ("ACKED", "PARTIAL", "UNKNOWN"):
             continue
@@ -120,14 +127,14 @@ def reconcile(db, io, strategy, sc, ny):
         if row is None and it["state"] == "UNKNOWN" and not it["broker_order_no"]:
             want = "매수" if it["side"] == "BUY" else "매도"
             cands = [r for (d, n), r in by_key.items()
-                     if d == it["trading_day"] and n not in known and r.get("slby_tp_nm") == want
+                     if d == it["trading_day"] and (d, n) not in known and r.get("slby_tp_nm") == want
                      and int(Decimal(str(r.get("ord_qty", "0")))) == it["qty"]]
             if len(cands) == 1:            # 유일 후보일 때만 자동 연결
                 row = cands[0]
                 no = str(row["ord_no"]).strip()
                 journal.set_state(db, it["intent_key"], "ACKED", broker_order_no=no, expect=("UNKNOWN",))
                 it["state"], it["broker_order_no"] = "ACKED", no
-                known.add(no)
+                known.add((it["trading_day"], no))
         if row is None:
             continue
         if str(row.get("stk_cd", "")).strip() != strategy.symbol:
@@ -686,7 +693,7 @@ def run_strategy(strategy, sc, g, db, sessions, io, now, *, live=False, transpor
             report.update(status="BLOCKED", reason="SEND_EXCEPTION_UNKNOWN_STATE_MANUAL_RECONCILE_REQUIRED")
             return report
         state, ord_no, why2 = classify_ack(resp)
-        if state == "ACKED" and any(i["broker_order_no"] == ord_no for i in journal.intents(db)):
+        if state == "ACKED" and _dup_order_no(db, key, today, ord_no):
             state, ord_no, why2 = "UNKNOWN", None, "DUPLICATE_BROKER_ORDER_NO_ACROSS_INTENTS"
         body = getattr(resp, "body", resp)
         journal.set_meta(db, key, response_json=json.dumps(body, default=str), sent_utc=now_utc())

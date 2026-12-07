@@ -502,6 +502,18 @@ class NewTickerTests(Base):
         self.assertEqual(sends, [])
         self.assertTrue(any("미체결 B 를 취소" in n for n in rep.get("notes", [])))
 
+    def test_cancel_b_for_a_no_b2_when_leftover_cannot_buy_one_share(self):
+        # [2026-12-08] A 를 낸 뒤 남은 돈으로 B 1주(120.00)도 못 사면: 취소 -> A 는 나가고, B2 는 내지 않고 메모만 남긴다
+        self._seed_open_b()
+        io, tr, sends = self._cancel_env(cash="-200")                     # 취소로 600 이 풀려 400 -> A 310.64 -> 남은 89.36 < 120.00
+        rep = self.run_(st=qqqm(cancel_b_for_a=True), sc_=sc(1, cancel_b_for_a=True), tr=tr, io=io, now=at(15, 35))
+        kinds = ["cancel" if "cancel" in x else x["slot"] for x in sends]
+        self.assertEqual(kinds, ["cancel", "A"])
+        by = {i["slot"]: i for i in journal.intents(self.db)}
+        self.assertEqual((by["B"]["state"], by["A"]["state"]), ("CANCELLED", "ACKED"))
+        self.assertNotIn("B2", by)
+        self.assertTrue(any("B 재주문 없음" in n for n in rep.get("notes", [])))
+
     def test_duplicate_symbol_rejected(self):
         with self.assertRaises(Blocked):
             validate_config({"strategies": {"a": sc(), "b": sc()}})
