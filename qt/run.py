@@ -7,6 +7,7 @@
 import argparse
 import json
 import sys
+import time
 from datetime import datetime
 from pathlib import Path
 
@@ -40,6 +41,7 @@ def main(argv=None):
     cfg = json.loads(Path(a.config).expanduser().read_text())
     gl = cfg.get("global", {})
     reports, bad = [], False
+    t0 = time.monotonic()
     try:
         validate_config(cfg)
         if a.at and a.live:
@@ -118,6 +120,7 @@ def main(argv=None):
         except Exception:
             pass
     print(json.dumps(reports, ensure_ascii=False, indent=2, default=str))
+    print(f"[RUN_SECONDS] {time.monotonic() - t0:.1f}", file=sys.stderr)      # [2026-12-08] 429 대책 후 실행시간 확인용
     sys.exit(2 if bad else 0)
 
 

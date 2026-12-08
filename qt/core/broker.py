@@ -3,6 +3,7 @@ import json
 import re
 import shutil
 import subprocess
+import time
 from datetime import datetime
 from decimal import Decimal
 
@@ -93,23 +94,54 @@ class KiwoomIO:
         from kiwoom.core.runtime import get_client
         self.client = get_client(profile=profile)
 
+    # 조회 전용 호출의 간격 제한 + 일시 오류 재시도. 키움은 초당 5건 초과 시 429, 폭주 시 연결 끊김(104)을 낸다.
+    # 주문 전송/취소는 transport.py 로 따로 나가며 여기서 재시도하지 않는다(중복 주문 방지).
+    MIN_GAP = 0.22
+    RETRY_DELAYS = (0.5, 1.5, 3.0)
+    _last_call = 0.0
+    _sleep = staticmethod(time.sleep)
+    _clock = staticmethod(time.monotonic)
+
+    @staticmethod
+    def _transient(text):
+        t = (text or "").lower()
+        if re.search(r"(?<!\d)(429|104)(?!\d)", t):
+            return True
+        return any(k in t for k in ("too many", "rate limit", "connection reset", "connection aborted",
+                                    "초과", "remote end closed"))
+
+    def _throttle(self):
+        wait = KiwoomIO.MIN_GAP - (self._clock() - KiwoomIO._last_call)
+        if wait > 0:
+            self._sleep(wait)
+        KiwoomIO._last_call = self._clock()
+
     def _cli(self, *args, allow_empty_open_orders=False, require_code=True, timeout=45):
         cmd = [self.exe, "overseas", *args, "--profile", self.profile, "--format", "json"]
-        r = subprocess.run(cmd, capture_output=True, text=True, timeout=timeout)
-        if r.returncode != 0:
-            if allow_empty_open_orders and is_confirmed_empty_open_orders("open-orders", r.stdout + r.stderr):
-                return {"return_code": "0", "result_list": []}
-            raise Blocked("CLI_FAILED_" + "_".join(args[:2]))
-        try:
-            p = json.loads(r.stdout)
-        except ValueError:
-            raise Blocked("CLI_UNPARSEABLE_" + "_".join(args[:2]))
-        if not isinstance(p, dict):
-            raise Blocked("CLI_BAD_RETURN_CODE_" + "_".join(args[:2]))
-        if "return_code" in p or require_code:               # 일봉 조회는 return_code 가 없을 수 있어 있을 때만 검사
-            if str(p.get("return_code")) != "0":
-                raise Blocked("CLI_BAD_RETURN_CODE_" + "_".join(args[:2]))
-        return p
+        tag = "_".join(args[:2])
+        attempt = 0
+        while True:
+            self._throttle()
+            r = subprocess.run(cmd, capture_output=True, text=True, timeout=timeout)
+            combined = (r.stdout or "") + (r.stderr or "")
+            if r.returncode != 0:
+                if allow_empty_open_orders and is_confirmed_empty_open_orders("open-orders", combined):
+                    return {"return_code": "0", "result_list": []}
+                if attempt < len(self.RETRY_DELAYS) and self._transient(combined):
+                    self._sleep(self.RETRY_DELAYS[attempt]); attempt += 1; continue
+                raise Blocked("CLI_FAILED_" + tag)
+            try:
+                p = json.loads(r.stdout)
+            except ValueError:
+                raise Blocked("CLI_UNPARSEABLE_" + tag)
+            if not isinstance(p, dict):
+                raise Blocked("CLI_BAD_RETURN_CODE_" + tag)
+            if "return_code" in p or require_code:               # 일봉 조회는 return_code 가 없을 수 있어 있을 때만 검사
+                if str(p.get("return_code")) != "0":
+                    if attempt < len(self.RETRY_DELAYS) and self._transient(r.stdout):
+                        self._sleep(self.RETRY_DELAYS[attempt]); attempt += 1; continue
+                    raise Blocked("CLI_BAD_RETURN_CODE_" + tag)
+            return p
 
     def balance_row(self, symbol, allow_none=False):
         rows = [x for x in self._cli("accounts", "balance").get("result_list", [])
