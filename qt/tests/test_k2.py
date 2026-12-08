@@ -126,7 +126,7 @@ class ConfigSeparationTest(unittest.TestCase):
 
     def test_k2_strategies_point_to_k2_folder(self):
         cfg = json.loads((ROOT / "qt_config_k2.json").read_text())
-        self.assertEqual(sorted(k for k, v in cfg["strategies"].items() if not v.get("group")), ["amd_pro", "amdd_pro", "amzd_pro", "amzn_pro", "avgo_pro", "avs_pro", "dspc_pro", "meta_pro", "metd_pro", "mu_pro", "mud_pro", "nflx_pro", "nfxs_pro", "nvda_pro", "nvdd_pro", "orcl_pro", "orcs_pro", "pltd_pro", "pltr_pro", "psq_pro", "qld", "qqqm_pro", "schd_qld_noexit", "spcx_pro", "spcx_qld", "sso_qld", "tqqq", "tqqq_qld", "tsla_pro", "tsls_pro", "upro_qld"])
+        self.assertEqual(sorted(k for k, v in cfg["strategies"].items() if not v.get("group")), ["amd_pro", "amdd_pro", "amzd_pro", "amzn_pro", "avgo_pro", "avs_pro", "dspc_pro", "googl_qld", "meta_pro", "metd_pro", "mu_pro", "mud_pro", "nflx_pro", "nfxs_pro", "nvda_pro", "nvdd_pro", "orcl_pro", "orcs_pro", "pltd_pro", "pltr_pro", "psq_pro", "qld", "qqqm_pro", "schd_qld_noexit", "spcx_pro", "spcx_qld", "sso_qld", "tqqq", "tqqq_qld", "tsla_pro", "tsls_pro", "upro_qld"])
         for sid, sc in cfg["strategies"].items():
             self.assertEqual(sc["module"], "k2.nq60" if sc.get("group") == "nq60" else "k2." + sid)
             load_strategy(sid, sc)
