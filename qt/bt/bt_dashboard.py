@@ -54,25 +54,11 @@ def _num(v):
 
 
 def download(sym, ex, profile, pages=10):
-    """키움 일봉(읽기 전용) -> 캐시. 실패하면 야후(분할 반영 가격)."""
+    """일봉 -> 캐시. [12-08] 야후 먼저(분할 반영 가격), 야후가 안 되면 키움(읽기 전용).
+    키움 조회 한도(초당 5건, 넘으면 429·연결 끊김 104)를 실행기와 같이 쓰므로 백테스트는 키움을 되도록 부르지 않는다."""
     CACHE.mkdir(parents=True, exist_ok=True)
     fp = CACHE / f"{sym.lower()}_daily.json"
-    exe = shutil.which("kiwoomcli")
-    if exe:
-        for exch in [ex] + [x for x in ("NASDAQ", "NYSE", "AMEX") if x != ex]:
-            r = subprocess.run([exe, "overseas", "candles", "stock-daily", "--exchange", exch, "--code", sym,
-                                "--adjusted", "raw", "--fx-applied", "no", "--pages", str(pages),
-                                "--profile", profile, "--format", "json"], capture_output=True, text=True, timeout=180)
-            _time.sleep(0.6)
-            try:
-                p = json.loads(r.stdout)
-                if p.get("result_list"):
-                    p["_source"] = "키움"
-                    fp.write_text(json.dumps(p))
-                    return "키움"
-            except ValueError:
-                pass
-    url = f"https://query1.finance.yahoo.com/v8/finance/chart/{sym}?range=3y&interval=1d"
+    url = f"https://query1.finance.yahoo.com/v8/finance/chart/{sym}?range=5y&interval=1d"
     r = subprocess.run(["curl", "-fsSL", "--http1.1", "--max-time", "20", "-A", "Mozilla/5.0", url], capture_output=True)
     if r.returncode == 0:
         try:
@@ -90,6 +76,22 @@ def download(sym, ex, profile, pages=10):
                 return "야후"
         except Exception:
             pass
+    _time.sleep(0.5)
+    exe = shutil.which("kiwoomcli")
+    if exe:
+        for exch in [ex] + [x for x in ("NASDAQ", "NYSE", "AMEX") if x != ex]:
+            r = subprocess.run([exe, "overseas", "candles", "stock-daily", "--exchange", exch, "--code", sym,
+                                "--adjusted", "raw", "--fx-applied", "no", "--pages", str(pages),
+                                "--profile", profile, "--format", "json"], capture_output=True, text=True, timeout=180)
+            _time.sleep(1.0)
+            try:
+                p = json.loads(r.stdout)
+                if p.get("result_list"):
+                    p["_source"] = "키움"
+                    fp.write_text(json.dumps(p))
+                    return "키움"
+            except ValueError:
+                pass
     return None
 
 

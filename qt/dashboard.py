@@ -206,8 +206,8 @@ class Broker:
             time.sleep(wait)
 
     def candles(self, sym, ex, pages=3, prefer_yahoo=False):
-        """일봉 result_list. 키움 -> 야후 -> qt/<종목>_daily.json (저장 파일, 오래됐을 수 있음).
-        prefer_yahoo=True (손익 계산용 과거 종가): 키움 앱키를 아끼려고 야후를 먼저 쓴다."""
+        """일봉 result_list. 야후 -> 키움(야후가 안 될 때만) -> qt/<종목>_daily.json (저장 파일, 오래됐을 수 있음).
+        [12-08] 키움 조회 한도(초당 5건, 넘으면 429·연결 끊김 104)를 실행기와 같이 쓰므로 대시보드는 야후를 먼저 쓴다."""
         def kiwoom():
             if not self.io:
                 return None
@@ -218,7 +218,7 @@ class Broker:
         def yahoo():
             return self._get(f"yahoo:{sym}", lambda: yahoo_daily(sym), ttl=CANDLE_CACHE_SEC, outside_quiet=True,
                              quiet_errors=True)
-        order = [(yahoo, "야후"), (kiwoom, "키움")] if prefer_yahoo else [(kiwoom, "키움"), (yahoo, "야후 (키움 일봉 대신)")]
+        order = [(yahoo, "야후"), (kiwoom, "키움 (야후 대신)")]
         for fn, name in order:
             rows = fn()
             if rows:
@@ -236,9 +236,16 @@ class Broker:
         return None, "없음"
 
     def quote_mid(self, sym, ex):
-        """장중 호가 중간값 (장이 닫혀 있으면 조회하지 않음)."""
-        if not self.io or not market_open():
+        """장중 현재가 — 야후 (장이 닫혀 있으면 None). [12-08] 키움 호가 조회는 실행기와 호출 한도를 나눠 쓰므로 쓰지 않는다."""
+        if not market_open():
             return None
+        q = self.quotes([sym]).get(sym) or {}
+        try:
+            return float(q["p"]) if q.get("p") else None
+        except Exception:
+            return None
+
+    def _quote_mid_kiwoom(self, sym, ex):                               # 예전 방식 (쓰지 않음)
         def run():
             self._throttle()
             q = self.io._cli("orderbooks", "list", "--exchange", ex, "--code", sym)
