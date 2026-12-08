@@ -3,6 +3,8 @@
 실행 (서버, 읽기 전용 — 주문 없음, 설정·장부 안 건드림):
   cd ~/stock_quant && PATH=$HOME/.local/bin:$PATH ~/.local/share/uv/tools/kwcli/bin/python -m qt.bt.bt_dashboard
   옵션: --only bin|k2   --no-download (받아 둔 일봉만 사용)   --ids qld_pro,qid_pro (일부 전략만)
+        --auto : 설정(또는 전략 코드)이 바뀐 전략만 골라 다시 계산 (cron 용, 바뀐 게 없으면 바로 끝남)
+                 롱숏은 쌍 전체, NQ60 은 그룹 전체를 같이 다시 계산. 일봉은 받아 둔 것을 쓰고, 캐시가 없는 새 종목만 받는다.
 결과: ~/stock_quant/bt_dashboard_results/bt_dashboard.json   (일봉 캐시: bt_dashboard_results/daily/)
 
 방식
@@ -17,6 +19,7 @@
     배당·세금 미반영. 분할/병합은 일봉 갭으로 찾아 과거 가격을 보정.
 """
 import argparse
+import hashlib
 import json
 import os
 import shutil
@@ -407,11 +410,80 @@ def bh_pct(bars, start, end):
 
 
 # ----------------------------------------------------------------------------- 실행
+def _quiet_now():
+    n = datetime.now(NY)
+    m = n.hour * 60 + n.minute
+    return n.weekday() < 5 and (9 * 60 + 20 <= m < 9 * 60 + 55 or 15 * 60 + 20 <= m < 16 * 60 + 5)
+
+
+def fingerprint(sc, st):
+    """전략 설정(초기 보유·켜짐 제외) + 전략 코드 + 이 백테스트 코드의 해시. 하나라도 바뀌면 다시 계산 대상."""
+    d = {k: v for k, v in sc.items() if k not in ("initial_position", "enabled")}
+    h = hashlib.sha1(json.dumps(d, sort_keys=True, default=str).encode())
+    files = {Path(__file__).resolve()}
+    for cls in type(st).__mro__:
+        f = getattr(sys.modules.get(cls.__module__), "__file__", None)
+        if f and str(ROOT / "qt") in str(Path(f).resolve()):
+            files.add(Path(f).resolve())
+    for f in sorted(files):
+        try:
+            h.update(f.read_bytes())
+        except OSError:
+            pass
+    return h.hexdigest()[:16]
+
+
+def _is_nq60(sc, sid):
+    return str(sc.get("module", sid)).endswith("nq60")
+
+
+def auto_targets(prev):
+    """계정별로 다시 계산할 전략 id 집합. 바뀐 게 없으면 빈 dict."""
+    out = {}
+    for acct, path in CONFIGS.items():
+        if not path.exists():
+            continue
+        S = json.loads(path.read_text())["strategies"]
+        pres = prev.get("accounts", {}).get(acct, {})
+        pfps = ((prev.get("groups", {}).get(acct, {}) or {}).get("nq60") or {}).get("fps", {})
+        objs, changed = {}, set()
+        for sid, sc in S.items():
+            try:
+                st = objs[sid] = load_strategy(sid, {**sc, "initial_position": {"shares": 0, "avg_cost": "0"}})
+            except Exception:
+                continue
+            fp = fingerprint(sc, st)
+            if _is_nq60(sc, sid):
+                if pfps.get(sid) != fp:
+                    changed.add(sid)
+            else:
+                old = pres.get(sid) or {}
+                # 일봉 없음 오류는 6시간마다 한 번만 다시 시도 (상장 전 기간 '-' 는 오류로 보지 않음)
+                bad = "error" in old and _time.time() - float(old.get("at") or 0) > 6 * 3600
+                if old.get("fp") != fp or bad:
+                    changed.add(sid)
+        if not changed:
+            continue
+        sig = {}                                                       # 롱숏 쌍은 같이
+        for sid, st in objs.items():
+            if getattr(st, "signal_symbol", None) and hasattr(st, "long_side"):
+                sig.setdefault(st.signal_symbol, set()).add(sid)
+        for g in sig.values():
+            if g & changed:
+                changed |= g
+        nq = {sid for sid in objs if _is_nq60(S[sid], sid)}             # NQ60 은 그룹 전체
+        if nq & changed:
+            changed |= nq
+        out[acct] = changed
+    return out
+
+
 def main(argv=None):
     ap = argparse.ArgumentParser()
     ap.add_argument("--only", choices=["bin", "k2"])
     ap.add_argument("--ids", default="")
     ap.add_argument("--no-download", action="store_true")
+    ap.add_argument("--auto", action="store_true", help="설정·코드가 바뀐 전략만 다시 계산 (cron 용)")
     ap.add_argument("--force", action="store_true", help="자동매매 주문 시간대에도 키움 일봉을 받는다 (기본: 거부)")
     a = ap.parse_args(argv)
     n = datetime.now(NY)
@@ -421,6 +493,12 @@ def main(argv=None):
     t0 = _time.time()
     RES.mkdir(exist_ok=True)
     prev = json.loads(OUT.read_text()) if OUT.exists() else {}
+    auto = None
+    if a.auto:
+        auto = auto_targets(prev)
+        if not auto:
+            return                                                      # 바뀐 것 없음 (cron 로그를 깨끗하게)
+        print(f"[auto {datetime.now().astimezone():%m-%d %H:%M}] 다시 계산: " + ", ".join(f"{k} {sorted(v)}" for k, v in auto.items()), flush=True)
     out = {"generated_kst": datetime.now().astimezone().strftime("%Y-%m-%d %H:%M"), "periods": list(PERIODS),
            "assumptions": ["지금 설정값 그대로, 기간마다 보유 0주에서 시작", "일봉으로 체결 판정 (지정가는 고가/저가, LOC는 종가)",
                            "수수료 0.25%, 현금은 충분하다고 가정, 배당·세금 미반영", "롱 우선 시작은 기간 시작일부터 적용"],
@@ -431,13 +509,16 @@ def main(argv=None):
     for acct, path in CONFIGS.items():
         if a.only and acct != a.only or not path.exists():
             continue
+        if auto is not None and acct not in auto:
+            continue
+        ids = auto[acct] if auto is not None else only_ids
         cfg = json.loads(path.read_text())
         prof = cfg.get("global", {}).get("profile", "quant_bin")
         S = cfg["strategies"]
         res = out["accounts"].setdefault(acct, {})
         objs = {}
         for sid, sc in S.items():
-            if only_ids and sid not in only_ids:
+            if ids and sid not in ids:
                 continue
             try:
                 objs[sid] = load_strategy(sid, {**sc, "initial_position": {"shares": 0, "avg_cost": "0"}})
@@ -458,7 +539,11 @@ def main(argv=None):
         for sym, ex in sorted(need.items()):
             fp = CACHE / f"{sym.lower()}_daily.json"
             fresh = fp.exists() and _time.time() - fp.stat().st_mtime < 18 * 3600
-            if not a.no_download and not fresh:
+            if auto is not None:                                         # 자동: 캐시가 없는 새 종목만, 주문 시간대 아닐 때
+                if not fp.exists() and not _quiet_now():
+                    src = download(sym, ex, prof)
+                    print(f"  일봉 {sym:6} {src or '실패'}", flush=True)
+            elif not a.no_download and not fresh:
                 src = download(sym, ex, prof)
                 print(f"  일봉 {sym:6} {src or '실패'}", flush=True)
         bars_c = {}
@@ -478,16 +563,16 @@ def main(argv=None):
             sym = str(sc["symbol"]).upper()
             bars = bars_of(sym)
             if not bars:
-                res[sid] = {"error": f"{sym} 일봉 없음"}
+                res[sid] = {"error": f"{sym} 일봉 없음", "fp": fingerprint(sc, st), "at": _time.time()}
                 continue
             sig = None
             if getattr(st, "signal_symbol", None):
                 sb = bars_of(st.signal_symbol)
                 if not sb:
-                    res[sid] = {"error": f"신호 종목 {st.signal_symbol} 일봉 없음"}
+                    res[sid] = {"error": f"신호 종목 {st.signal_symbol} 일봉 없음", "fp": fingerprint(sc, st), "at": _time.time()}
                     continue
                 sig = (sb, as_rows(sb))
-            r = {"symbol": sym, "enabled": bool(sc.get("enabled")), "periods": {}}
+            r = {"symbol": sym, "enabled": bool(sc.get("enabled")), "periods": {}, "fp": fingerprint(sc, st)}
             for lab, (s0, e0) in PERIODS.items():
                 lsf = None
                 wait = sc.get("wait_for_long")
@@ -525,7 +610,7 @@ def main(argv=None):
         if any(str(S[s].get("module", s)).endswith("nq60") for s in objs):
             from qt.bt import bt_nq60, bt_nq60_live
             bt_nq60.ROOT = CACHE
-            gr = {"periods": {}}
+            gr = {"periods": {}, "fps": {s: fingerprint(S[s], objs[s]) for s in objs if _is_nq60(S[s], s)}}
             for lab, (s0, e0) in PERIODS.items():
                 try:
                     r = bt_nq60_live.run(s0, e0, 2)
