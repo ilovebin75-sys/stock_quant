@@ -145,6 +145,53 @@ class K2TqqqQld(StrategyMixin, unittest.TestCase):
     cfg = {**sc(40), "symbol": "TQQQ", "module": "k2.tqqq_qld", "cycle_len": 20, "sell_enabled": True}
 
 
+class BinSoxlQld(StrategyMixin, unittest.TestCase):
+    """soxl_qld: 청산(X) 위에 손절(L)이 있다(서버 설정은 stop_loss_enabled=false). 손절이 꺼진 상태에서 청산 1회 규칙이 그대로 적용돼야 한다."""
+    sid = "soxl_qld"
+    cfg = {**sc(40, stop_loss_enabled=False), "symbol": "SOXL", "cycle_len": 20, "sell_enabled": True}
+
+
+class BinAntQld(StrategyMixin, unittest.TestCase):
+    sid = "ant_qld"
+    cfg = {**sc(40), "symbol": "ANT", "cycle_len": 20, "sell_enabled": True}
+
+
+class BinSpxlQld(StrategyMixin, unittest.TestCase):
+    sid = "spxl_qld"
+    cfg = {**sc(40), "symbol": "SPXL", "cycle_len": 20, "sell_enabled": True}
+
+
+class BinNvdaQld(StrategyMixin, unittest.TestCase):
+    sid = "nvda_qld"
+    cfg = {**sc(40), "symbol": "NVDA", "cycle_len": 20, "sell_enabled": True}
+
+
+class BinNvdaQldNew(StrategyMixin, unittest.TestCase):
+    sid = "nvda_qld_new"
+    # 이 전략은 'MACD 골든크로스일 때만 A/B 매수' 규칙이 따로 있다(청산 X·익절 S 는 MACD 와 무관). 여기서는 청산 규칙만 보려고 MACD 규칙을 끈다.
+    cfg = {**sc(40, macd_gate=False), "symbol": "NVDA", "cycle_len": 20, "sell_enabled": True}
+
+
+class K2Sso(StrategyMixin, unittest.TestCase):
+    sid = "sso_qld"
+    cfg = {**sc(40), "symbol": "SSO", "module": "k2.sso_qld", "cycle_len": 20, "sell_enabled": True}
+
+
+class K2Upro(StrategyMixin, unittest.TestCase):
+    sid = "upro_qld"
+    cfg = {**sc(40), "symbol": "UPRO", "module": "k2.upro_qld", "cycle_len": 20, "sell_enabled": True}
+
+
+class K2Googl(StrategyMixin, unittest.TestCase):
+    sid = "googl_qld"
+    cfg = {**sc(40), "symbol": "GOOGL", "module": "k2.googl_qld", "cycle_len": 20, "sell_enabled": True}
+
+
+class K2Spcx(StrategyMixin, unittest.TestCase):
+    sid = "spcx_qld"
+    cfg = {**sc(40), "symbol": "SPCX", "module": "k2.spcx_qld", "cycle_len": 20, "sell_enabled": True}
+
+
 class EngineWiring(Base):
     """run_strategy 전체 경로: 저널에 '어제 체결된 X' 가 있으면 오늘은 조건이 맞아도 청산하지 않고 A 를 낸다."""
     def setUp(self):
