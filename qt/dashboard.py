@@ -1368,12 +1368,57 @@ def make_handler(col, allowed_hosts=None):
     return H
 
 
+# ----------------------------------------------------------------------------- 코드가 바뀌면 스스로 다시 시작
+def _code_stamp():
+    """qt/ 아래 대시보드가 쓰는 .py 파일들의 가장 최근 수정 시각 (백테스트·테스트 폴더 제외)."""
+    m = 0.0
+    for f in Path(__file__).resolve().parent.rglob("*.py"):
+        if {"bt", "tests", "__pycache__"} & set(f.parts):
+            continue
+        try:
+            m = max(m, f.stat().st_mtime)
+        except OSError:
+            pass
+    return m
+
+
+def _watch_code(argv):
+    """git pull 로 코드가 바뀌면 (파일이 15초 이상 더 안 바뀐 뒤) 새 코드를 시험 삼아 불러 보고, 문제없으면 같은 옵션으로 다시 시작.
+    새 코드에 오류가 있으면 재시작하지 않고 지금 것을 계속 쓴다 (dashboard.log 에 기록)."""
+    import os
+    import subprocess
+    import sys
+    base = _code_stamp()
+    seen, t_seen = base, time.time()
+    while True:
+        time.sleep(20)
+        now = _code_stamp()
+        if now == base:
+            continue
+        if now != seen:
+            seen, t_seen = now, time.time()
+            continue
+        if time.time() - t_seen < 15:
+            continue
+        root = Path(__file__).resolve().parent.parent
+        r = subprocess.run([sys.executable, "-c", "import qt.dashboard"], cwd=str(root), capture_output=True, text=True, timeout=120)
+        if r.returncode != 0:
+            print(f"[{datetime.now():%m-%d %H:%M}] 새 코드를 불러오지 못해 재시작 보류 (지금 것 계속 사용): {(r.stderr or '').strip()[-300:]}", flush=True)
+            base = now
+            continue
+        print(f"[{datetime.now():%m-%d %H:%M}] 코드가 바뀌어 대시보드를 다시 시작합니다", flush=True)
+        os.chdir(str(root))
+        os.execv(sys.executable, [sys.executable, "-m", "qt.dashboard"] + list(argv))
+
+
 def main(argv=None):
     ap = argparse.ArgumentParser(description="전략 대시보드 (읽기 전용)")
     ap.add_argument("--host", default="127.0.0.1")
     ap.add_argument("--port", type=int, default=8765)
     ap.add_argument("--no-broker", action="store_true", help="키움 조회 없이 설정·장부·저장된 일봉만")
     ap.add_argument("--dump", metavar="FILE", help="웹 서버 대신 데이터를 JSON 파일로 저장하고 종료 (점검용)")
+    import sys
+    argv = list(sys.argv[1:] if argv is None else argv)
     a = ap.parse_args(argv)
     col = Collector(use_broker=not a.no_broker)
     if a.dump:
@@ -1384,6 +1429,7 @@ def main(argv=None):
     if a.host in ("127.0.0.1", "localhost", "::1"):
         allowed = {f"127.0.0.1:{a.port}", f"localhost:{a.port}", f"[::1]:{a.port}"}
     srv = ThreadingHTTPServer((a.host, a.port), make_handler(col, allowed))
+    threading.Thread(target=_watch_code, args=(argv,), daemon=True).start()
     print(f"대시보드: http://{'127.0.0.1' if a.host == '0.0.0.0' else a.host}:{a.port}  (끄기: Ctrl+C) — 첫 화면은 키움 조회로 수십 초 걸릴 수 있음")
     try:
         srv.serve_forever()
