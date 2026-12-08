@@ -19,6 +19,7 @@
   폐장 25분 전~10분 전(exit_before_close_min / exit_end_before_close_min, 조기폐장 자동) 현재가(호가 중간값)를 오늘 종가로 보고
   EMA(20) > EMA(60) 이고 현재가 < EMA(20) 이면 -> (1) 이 전략이 낸 미체결 주문(S, B, A) 전부 취소 (2) 보유 전량 지정가(bid x 0.97) 매도.
   청산한 날은 그 뒤 매수/익절 주문을 내지 않는다. 회차는 초기화하지 않고, 청산 매도(X)는 '사이클당 익절 1회'에 세지 않는다.
+  [2026-12-08] 청산(X)은 사이클당 1회: 이번 사이클에 이미 청산이 체결됐으면 그 뒤로는 조건이 맞아도 청산하지 않고 평소대로 A/B 매수를 이어간다(params.exit_once_per_cycle=false 로 끔).
 """
 from .close_window import in_close_window
 from decimal import Decimal, ROUND_CEILING, ROUND_FLOOR, ROUND_HALF_UP
@@ -126,9 +127,19 @@ class Strategy(BaseStrategy):
             raise Blocked(f"{key.upper()}_INVALID")
         return v
 
+    def _exit_done(self, ctx):
+        """[2026-12-08] 사이클당 청산 1회 (params.exit_once_per_cycle, 기본 켜짐): 이번 사이클에 오늘 이전 청산이 체결됐으면 청산 판단을 하지 않는다."""
+        return self._p("exit_once_per_cycle", True) is not False and bool(getattr(ctx, "exit_done_before_today", False))
+
+    def _exit_window(self, ctx):
+        w = {"a_before_close_min": self._p("exit_before_close_min", 25),
+             "a_end_before_close_min": self._p("exit_end_before_close_min", 10),
+             "a_start_ny": self._p("exit_start_ny", "15:35"), "a_end_ny": self._p("exit_end_ny", "15:50")}
+        return in_close_window(ctx, w)
+
     def _exit_time(self, ctx):
         """폐장 exit_before_close_min(기본 25)분 전 ~ exit_end_before_close_min(기본 10)분 전."""
-        if not self._exit_on():
+        if not self._exit_on() or self._exit_done(ctx):
             return False
         w = {"a_before_close_min": self._p("exit_before_close_min", 25),
              "a_end_before_close_min": self._p("exit_end_before_close_min", 10),
@@ -208,6 +219,8 @@ class Strategy(BaseStrategy):
     def sell_signals(self, ctx):
         """정보성 신호 (주문 아님)."""
         out = []
+        if self._exit_on() and self._exit_done(ctx) and self._exit_window(ctx):
+            out.append({"signal": "EXIT_DONE_THIS_CYCLE", "note": "이번 사이클에 이미 청산함 - 청산 판단 없음, A/B 매수 계속"})
         if ctx.shares >= 1 and self._exit_time(ctx) and "X" not in ctx.existing_slots_today:
             try:
                 ex = self.exit_check(ctx)

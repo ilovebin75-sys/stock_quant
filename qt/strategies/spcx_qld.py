@@ -5,7 +5,8 @@
 처음 진입 조건(MACD>시그널, RSI 50~55)은 기본으로 쓰지 않는다. 쓰려면 params.first_entry_gate = true.
 전량 청산(X, params.exit_enabled 기본 켜짐): 폐장 30분 전~10분 전(조기폐장일은 앞당김) 현재가(호가 중간값)를 오늘 종가로 보고
   EMA(20) > EMA(60) 이고 현재가 < EMA(20) 이면 -> (1) 이 전략의 미체결 주문(익절 S, B, A) 전부 취소 (2) 취소 확인 후 보유 전량 지정가(bid x 0.97) 매도.
-  청산 조건이 맞는 날은 A 매수도 내지 않는다. 회차(사이클)는 초기화하지 않고 그대로 이어가며, 청산 매도(X)는 '사이클당 익절 1회'에 세지 않는다."""
+  청산 조건이 맞는 날은 A 매수도 내지 않는다. 회차(사이클)는 초기화하지 않고 그대로 이어가며, 청산 매도(X)는 '사이클당 익절 1회'에 세지 않는다.
+  [2026-12-08] 청산(X)은 사이클당 1회: 이번 사이클에 이미 청산이 체결됐으면 그 뒤로는 조건이 맞아도 청산하지 않고 평소대로 A/B 매수를 이어간다(params.exit_once_per_cycle=false 로 끔)."""
 from dataclasses import replace
 from decimal import Decimal, ROUND_FLOOR
 
@@ -35,8 +36,13 @@ class Strategy(_Qld):
             raise Blocked(f"{key.upper()}_INVALID")
         return v
 
+    def _exit_done(self, ctx):
+        """[2026-12-08] 사이클당 청산 1회 (params.exit_once_per_cycle, 기본 켜짐): 이번 사이클에 오늘 이전 청산이 체결됐으면 청산 판단을 하지 않는다
+        (조건이 계속 맞아도 평소처럼 A/B 매수를 이어간다. 새 사이클에서 다시 청산 가능)."""
+        return self._p("exit_once_per_cycle", True) is not False and bool(getattr(ctx, "exit_done_before_today", False))
+
     def _exit_time(self, ctx):
-        return self._exit_on() and self.in_entry_window(ctx)
+        return self._exit_on() and not self._exit_done(ctx) and self.in_entry_window(ctx)
 
     def wants_trend(self, ctx):
         return super().wants_trend(ctx) or self._exit_time(ctx)
@@ -68,6 +74,8 @@ class Strategy(_Qld):
 
     def sell_signals(self, ctx):
         out = super().sell_signals(ctx)
+        if self._exit_on() and self._exit_done(ctx) and self.in_entry_window(ctx):
+            out.append({"signal": "SPCX_EXIT_DONE_THIS_CYCLE", "note": "이번 사이클에 이미 청산함 - 청산 판단 없음, A/B 매수 계속"})
         if self._exit_time(ctx) and "X" not in ctx.existing_slots_today:
             try:
                 ex = self.exit_check(ctx)
@@ -85,7 +93,7 @@ class Strategy(_Qld):
         if not self._exit_on():
             return base
         n1, n2 = self._p("exit_ema_fast", 20), self._p("exit_ema_slow", 60)
-        return (f"{base} · [청산] 폐장 30분 전 EMA{n1}>EMA{n2} 이고 현재가<EMA{n1} 이면 미체결 전부 취소 후 전량 매도 (회차는 그대로 이어감)")
+        return (f"{base} · [청산] 폐장 30분 전 EMA{n1}>EMA{n2} 이고 현재가<EMA{n1} 이면 미체결 전부 취소 후 전량 매도 (회차는 그대로 이어감, 사이클당 1회)")
 
     def plan_orders(self, ctx):
         if self._exit_time(ctx):

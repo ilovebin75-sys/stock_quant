@@ -56,6 +56,7 @@ class Ctx:
     trend: dict | None = None            # {'previous_close','ema20','ema60','rsi14'} (전략이 wants_trend 로 요청할 때만 채워짐)
     filled_slots_today: set = field(default_factory=set)   # 오늘 체결(부분체결 포함)이 확인된 슬롯
     ever_bought: bool = False                              # 이 전략으로 매수 주문이 브로커에 전송된 적이 있는지
+    exit_done_before_today: bool = False                   # 현재 사이클에서 오늘 이전에 전량 청산(X)이 체결된 적이 있는지 (사이클당 청산 1회 규칙용)
     filled_sells_this_cycle: int = 0                       # 현재 사이클(40회) 안에서 매도가 체결된 횟수(오늘 포함)
     history_rows: list = field(default_factory=list)       # 이 전략의 저널 행 전체(읽기전용 사본). 과거 체결 여부로 회차를 다시 계산하는 전략(SCHD)용
     vix: list | None = None                                # [(YYYY-MM-DD, 종가)] VIX 일봉 종가 (전략이 wants_vix 로 요청할 때만 채워짐)

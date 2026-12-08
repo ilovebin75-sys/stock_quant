@@ -364,6 +364,25 @@ def filled_sells_in_cycle(rows, start, cycle_no, cycle_len, sessions):
     return n
 
 
+def exit_filled_before_today(rows, start, cycle_no, cycle_len, sessions, today):
+    """[2026-12-08] 현재 사이클(cycle_no) 안에서 '오늘 이전' 거래일에 전량 청산(슬롯 X) 매도가 체결(부분체결 포함)된 적이 있으면 True.
+    오늘 낸 청산은 제외한다(같은 날 이후 처리는 existing_slots_today 의 X 가 맡는다)."""
+    base = start.replace("-", "")
+    for it in rows:
+        if it.get("slot") != "X" or it["side"] != "SELL" or not it["filled_qty"]:
+            continue
+        if it["trading_day"] < base or it["trading_day"] >= today:
+            continue
+        try:
+            ny = datetime.strptime(it["trading_day"], "%Y%m%d").replace(hour=12, tzinfo=NY)
+            info = sessions.info(ny, start)
+        except Blocked:
+            continue
+        if info["is_session"] and cycle_position(info["n_sessions"], cycle_len)[0] == cycle_no:
+            return True
+    return False
+
+
 def skip_detail(why, plan, snap, cash_left, sc, pending_buy_usd=Decimal("0")):
     d = {"notional": f"{plan.price * plan.qty:.2f}"}
     if why == "SKIPPED_BUDGET_BELOW_ONE_SHARE":
@@ -563,6 +582,7 @@ def run_strategy(strategy, sc, g, db, sessions, io, now, *, live=False, transpor
               filled_slots_today={it["slot"] for it in rows if it["trading_day"] == today and it["filled_qty"] > 0},
               ever_bought=any(it["state"] in SENT_STATES and it["side"] == "BUY" for it in rows),
               filled_sells_this_cycle=filled_sells_in_cycle(rows, start, cycle_no, strategy.cycle_len, sessions),
+              exit_done_before_today=exit_filled_before_today(rows, start, cycle_no, strategy.cycle_len, sessions, today),
               history_rows=[dict(it) for it in rows])
     ctx.last_rebase = journal.last_rebase(db, strategy.strategy_id)
     grp = sc.get("group")
