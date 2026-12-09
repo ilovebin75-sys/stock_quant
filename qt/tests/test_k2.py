@@ -797,7 +797,7 @@ class K2ManualSellTest(unittest.TestCase):
             self.assertEqual([c["slot"] for c in tr2.calls], ["A"], sid)
 
     def test_k2_qld_exit_25min_before_close(self):
-        """[2026-11-28] qld/spcx_qld 전량 청산: 폐장 25분 전~10분 전, EMA20>EMA60 이고 현재가<EMA20 -> 미체결 취소 + 전량 매도(X)."""
+        """[2026-11-28] qld/spcx_qld 청산: 폐장 25분 전~10분 전, EMA20>EMA60 이고 현재가<EMA20 -> 미체결 취소 + 보유 50% 매도(X) [2026-12-09]."""
         import json
         from datetime import datetime, timedelta
         from decimal import Decimal
@@ -821,7 +821,7 @@ class K2ManualSellTest(unittest.TestCase):
             self.assertTrue(st.wants_trend(c), sid)
             self.assertTrue(st.wants_cancel_all(c), sid)
             plans = st.plan_orders(c)
-            self.assertEqual([(p.slot, p.side, p.qty) for p in plans], [("X", "SELL", 40)], sid)
+            self.assertEqual([(p.slot, p.side, p.qty) for p in plans], [("X", "SELL", 20)], sid)      # [2026-12-09] 보유 40주의 50%
             self.assertEqual(plans[0].price, Decimal("145.50"))             # bid x 0.97
             c = mk(15, 32, low)                                             # 폐장 28분 전: 청산 시간 전 -> A 매수(청산 없음)
             self.assertFalse(st.wants_cancel_all(c), sid)

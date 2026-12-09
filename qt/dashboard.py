@@ -768,9 +768,10 @@ def summarize(sid, sc, st, kind):
         ex = []
         try:
             if hasattr(st, "_exit_on") and st._exit_on():
+                sell_txt = (f"보유의 {float(p.get('exit_sell_ratio', '0.5')) * 100:g}% (내림, 최소 1주)" if hasattr(st, "_exit_qty") else "전량")
                 w = (f"마감 {p.get('exit_before_close_min')}분 전~{p.get('exit_end_before_close_min', 10)}분 전"
                      if p.get("exit_before_close_min") is not None else "마감 30분 전~10분 전")
-                ex.append(f"{w} EMA{p.get('exit_ema_fast', 20)} > EMA{p.get('exit_ema_slow', 60)} 이고 현재가 < EMA{p.get('exit_ema_fast', 20)} 이면 미체결 취소 후 전량 매도 @ 매수호가 × {p.get('exit_sell_multiplier', '0.97')} "
+                ex.append(f"{w} EMA{p.get('exit_ema_fast', 20)} > EMA{p.get('exit_ema_slow', 60)} 이고 현재가 < EMA{p.get('exit_ema_fast', 20)} 이면 미체결 취소 후 {sell_txt} 매도 @ 매수호가 × {p.get('exit_sell_multiplier', '0.97')} "
                           + ("(사이클당 1회 · 청산 뒤에는 조건이 계속 맞아도 평소대로 A/B 매수 · 회차 유지)" if p.get("exit_once_per_cycle") is not False else "(회차 유지)"))
         except Exception:
             pass

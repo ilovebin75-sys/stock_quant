@@ -82,7 +82,7 @@ class StrategyMixin:
         st = self.st()
         c = mk(*self.T, self.LOW)
         self.assertTrue(st.wants_cancel_all(c))
-        self.assertEqual([(p.slot, p.qty) for p in st.plan_orders(c)], [("X", 40)])
+        self.assertEqual([(p.slot, p.qty) for p in st.plan_orders(c)], [("X", 20)])                  # [2026-12-09] 청산은 보유의 50%
 
     def test_no_second_exit_in_same_cycle(self):
         st = self.st()
@@ -238,3 +238,29 @@ class EngineWiring(Base):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class ExitSellRatio(unittest.TestCase):
+    """[2026-12-09] 청산(X)은 보유의 exit_sell_ratio(기본 0.5) 만 내림 매도, 최소 1주, 비율 1 이면 전량."""
+
+    def _qty(self, mod, shares, **params):
+        from decimal import Decimal
+        st = mod.Strategy.__new__(mod.Strategy)
+        st.params = dict(params)
+        st._p = lambda k, d=None, _p=st.params: _p.get(k, d)
+        return st._exit_qty(shares)
+
+    def test_all_variants(self):
+        from qt.strategies import spcx_qld as b
+        from qt.k2.strategies import qld as k
+        for mod in (b, k):
+            self.assertEqual(self._qty(mod, 40), 20)
+            self.assertEqual(self._qty(mod, 7), 3)                       # 내림
+            self.assertEqual(self._qty(mod, 1), 1)                       # 1주는 그대로 1주(전량)
+            self.assertEqual(self._qty(mod, 2), 1)
+            self.assertEqual(self._qty(mod, 40, exit_sell_ratio="1"), 40)
+            self.assertEqual(self._qty(mod, 10, exit_sell_ratio="0.3"), 3)
+            from qt.core.common import Blocked
+            for bad in ("0", "1.5", "-1"):
+                with self.assertRaises(Blocked):
+                    self._qty(mod, 10, exit_sell_ratio=bad)

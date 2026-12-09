@@ -17,7 +17,7 @@
 매도 (S): 09:30 NY 이후 지정가 @ 평균단가 x 1.30 (= +30%), 수량 = min(보유, 내림(보유 x tp_sell_fraction)) (기본 20%, 예전 tp_fraction 설정은 무시), 내림한 수량이 1주 미만(보유 5주 미만)이면 매도 안 함, 하루 1건, 사이클당 1회(체결되면 남은 날은 매도 안 걸음)
 전량 청산 (X) [k2 2026-11-28, bin spcx_qld 와 같은 규칙, params.exit_enabled 기본 켜짐]:
   폐장 25분 전~10분 전(exit_before_close_min / exit_end_before_close_min, 조기폐장 자동) 현재가(호가 중간값)를 오늘 종가로 보고
-  EMA(20) > EMA(60) 이고 현재가 < EMA(20) 이면 -> (1) 이 전략이 낸 미체결 주문(S, B, A) 전부 취소 (2) 보유 전량 지정가(bid x 0.97) 매도.
+  EMA(20) > EMA(60) 이고 현재가 < EMA(20) 이면 -> (1) 이 전략이 낸 미체결 주문(S, B, A) 전부 취소 (2) 보유의 exit_sell_ratio(기본 0.5=50%, 내림, 최소 1주) 지정가(bid x 0.97) 매도. [2026-12-09: 전량 -> 50%]
   청산한 날은 그 뒤 매수/익절 주문을 내지 않는다. 회차는 초기화하지 않고, 청산 매도(X)는 '사이클당 익절 1회'에 세지 않는다.
   [2026-12-08] 청산(X)은 사이클당 1회: 이번 사이클에 이미 청산이 체결됐으면 그 뒤로는 조건이 맞아도 청산하지 않고 평소대로 A/B 매수를 이어간다(params.exit_once_per_cycle=false 로 끔).
 """
@@ -127,6 +127,14 @@ class Strategy(BaseStrategy):
             raise Blocked(f"{key.upper()}_INVALID")
         return v
 
+    def _exit_qty(self, shares):
+        """[2026-12-09] 청산(X) 매도 수량: 보유 x params.exit_sell_ratio(기본 0.5) 내림, 최소 1주(1주 보유면 1주 전량). 비율 1 이면 전량."""
+        r = dec(self._p("exit_sell_ratio", "0.5"), "EXIT_SELL_RATIO")
+        if not (Decimal("0") < r <= Decimal("1")):
+            raise Blocked("EXIT_SELL_RATIO_INVALID")
+        q = int((Decimal(int(shares)) * r).to_integral_value(rounding=ROUND_FLOOR))
+        return max(1, min(q, int(shares)))
+
     def _exit_done(self, ctx):
         """[2026-12-08] 사이클당 청산 1회 (params.exit_once_per_cycle, 기본 켜짐): 이번 사이클에 오늘 이전 청산이 체결됐으면 청산 판단을 하지 않는다."""
         return self._p("exit_once_per_cycle", True) is not False and bool(getattr(ctx, "exit_done_before_today", False))
@@ -184,8 +192,9 @@ class Strategy(BaseStrategy):
                 px = (ctx.bid * dec(self._p("exit_sell_multiplier", "0.97"), "EXIT_MULT")).quantize(CENT, rounding=ROUND_HALF_UP)
                 if px <= 0:
                     raise Blocked("EXIT_SELL_PRICE_NONPOSITIVE")
-                return [OrderPlan("X", "SELL", ctx.shares, "LIMIT", px,
-                                  f"전량 청산: EMA{ex['fast_n']}>EMA{ex['slow_n']} 이고 현재가 {ex['price']:.2f} < EMA{ex['fast_n']} {ex['ema_fast']:.2f}")]
+                qx = self._exit_qty(ctx.shares)
+                return [OrderPlan("X", "SELL", qx, "LIMIT", px,
+                                  f"{'전량' if qx >= ctx.shares else f'{qx}/{ctx.shares}주 (보유의 ' + str(self._p('exit_sell_ratio', '0.5')) + ')'} 청산: EMA{ex['fast_n']}>EMA{ex['slow_n']} 이고 현재가 {ex['price']:.2f} < EMA{ex['fast_n']} {ex['ema_fast']:.2f}")]
         t = ctx.now_ny.time()
         plans = []
         if ctx.shares >= 1 and ctx.filled_sells_this_cycle == 0 and t >= hhmm(self._p("s_start_ny", "09:30")):   # 사이클당 익절 1회
@@ -234,7 +243,7 @@ class Strategy(BaseStrategy):
                     out.append({"signal": "EXIT_TRIGGERED" if ex["trigger"] else "EXIT_NOT_TRIGGERED",
                                 "price": f"{ex['price']:.2f}", f"ema{ex['fast_n']}": f"{ex['ema_fast']:.2f}",
                                 f"ema{ex['slow_n']}": f"{ex['ema_slow']:.2f}",
-                                "action": "CANCEL_ALL_AND_SELL_ALL" if ex["trigger"] else None})
+                                "action": "CANCEL_ALL_AND_SELL_PART" if ex["trigger"] else None})
         if "S" in ctx.filled_slots_today:
             out.append({"signal": "QLD_TAKE_PROFIT_FILLED_TODAY", "note": "오늘 매수 중단, 이번 사이클 익절 완료(다음 거래일부터 매수 재개)"})
         if self._needs_rsi(ctx) and self._a_window(ctx) and "A" not in ctx.existing_slots_today:
@@ -276,5 +285,5 @@ class Strategy(BaseStrategy):
             return ""
         n1, n2 = self._p("exit_ema_fast", 20), self._p("exit_ema_slow", 60)
         m = self._p("exit_before_close_min", 25)
-        return f"\n[청산] 폐장 {m}분 전 EMA{n1}>EMA{n2} 이고 현재가<EMA{n1} 이면 미체결 전부 취소 후 전량 매도 (회차는 그대로 이어감)"
+        return f"\n[청산] 폐장 {m}분 전 EMA{n1}>EMA{n2} 이고 현재가<EMA{n1} 이면 미체결 전부 취소 후 보유의 {float(self._p('exit_sell_ratio', '0.5')) * 100:g}% 매도 (회차는 그대로 이어감, 사이클당 1회)"
 

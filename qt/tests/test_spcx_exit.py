@@ -78,7 +78,7 @@ class SpcxExit(Base):
     def states(self):
         return {it["slot"]: it["state"] for it in journal.intents(self.db, "spcx_qld")}
 
-    def test_cancels_all_then_sells_all(self):
+    def test_cancels_all_then_sells_half(self):
         io = self.setup_orders()
         tr = CTransport(io)
         rep = self.go(io, tr)
@@ -87,7 +87,7 @@ class SpcxExit(Base):
         sells = [c for c in tr.calls if c.get("slot") == "X"]
         self.assertEqual(len(sells), 1)
         x = [o for o in rep["orders"] if o.get("slot") == "X"][0]
-        self.assertEqual((x["qty"], x["price"]), (10, "43.63"))
+        self.assertEqual((x["qty"], x["price"]), (5, "43.63"))      # [2026-12-09] 보유 10주의 50%
         self.assertEqual(rep["broker_orders_sent"], 3)                       # 취소 2 + 매도 1
         self.assertEqual([o["status"] for o in rep["orders"] if "cancel_slot" in o], ["CANCEL_SENT", "CANCEL_SENT"])
 
