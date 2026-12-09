@@ -1,19 +1,21 @@
 """[2026-12-09] 한국 장 시간(미국 야간)에 키움에서 QQQ 실시간 호가가 잡히는지 기록 (읽기 전용, 주문 없음).
   python3 -m qt.qqq_quote_probe log        지금 QQQ 호가 1건을 qt/intraday/qqq_probe.csv 에 추가 (cron 으로 5분마다)
   python3 -m qt.qqq_quote_probe summary    날짜별 요약: 기록 수, 호가 있는 건수, 가격이 바뀐 횟수, 첫/마지막 시각
+기록은 최근 KEEP_DAYS(30)일만 남기고 자동 삭제, cron 로그(qt_qqq_probe.log)는 실패할 때만 한 줄.
 판정: 한국 09:00~15:30 동안 호가가 있고 가격이 자주 바뀌면 → 그 시간대 QQQ 실시간 시세를 쓸 수 있다."""
 import csv
 import json
 import shutil
 import subprocess
 import sys
-from datetime import datetime
+from datetime import datetime, timedelta
 from pathlib import Path
 from zoneinfo import ZoneInfo
 
 KST = ZoneInfo("Asia/Seoul")
 OUT = Path("~/stock_quant/qt/intraday/qqq_probe.csv").expanduser()
 FIELDS = ["kst", "ok", "ask", "bid", "last", "raw_time", "err"]
+KEEP_DAYS = 30           # [2026-12-09] 이보다 오래된 기록은 자동 삭제 (파일이 계속 커지지 않게)
 
 
 def _num(v):
@@ -39,13 +41,24 @@ def log(profile="quant_k2"):
     except Exception as exc:
         row["err"] = f"{type(exc).__name__}"[:80]
     OUT.parent.mkdir(parents=True, exist_ok=True)
-    new = not OUT.exists()
-    with OUT.open("a", newline="", encoding="utf-8") as f:
-        w = csv.DictWriter(f, fieldnames=FIELDS)
-        if new:
+    rows = list(csv.DictReader(OUT.open(encoding="utf-8"))) if OUT.exists() else []
+    cut = (datetime.now(KST) - timedelta(days=KEEP_DAYS)).strftime("%Y-%m-%d")
+    keep = [r for r in rows if r.get("kst", "") >= cut] + [row]
+    if len(keep) == len(rows) + 1:                       # 지울 것 없으면 한 줄만 덧붙임
+        with OUT.open("a", newline="", encoding="utf-8") as f:
+            w = csv.DictWriter(f, fieldnames=FIELDS)
+            if not rows:
+                w.writeheader()
+            w.writerow(row)
+    else:                                                # 오래된 줄이 있으면 남길 것만 다시 씀
+        tmp = OUT.with_suffix(".tmp")
+        with tmp.open("w", newline="", encoding="utf-8") as f:
+            w = csv.DictWriter(f, fieldnames=FIELDS)
             w.writeheader()
-        w.writerow(row)
-    print(row)
+            w.writerows(keep)
+        tmp.replace(OUT)
+    if not row["ok"]:                                    # cron 로그는 실패할 때만 남긴다
+        print(row)
 
 
 def summary():
