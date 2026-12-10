@@ -197,6 +197,8 @@ def signal_fast(key, rows, j, d, price, fast, slow, bull_since, want_hlc):
 def simulate(st, sc, bars, start, end, sig=None, vix=None, long_started_from=None, key=None, sig_key=None, init_shares=0):
     """st: 전략 객체, bars: 이 종목 일봉, sig: (신호 종목 일봉, rows) — 롱숏용. 기간(start~end) 동안 보유 0주에서 시작."""
     p = sc.get("params", {}) or {}
+    if hasattr(st, "history_start"):                                    # [12-09] 운용 시작일 대신 기간 시작일부터 (SCHD 회차 계산이 이 날짜부터 셈)
+        st.history_start = start.strftime("%Y%m%d")
     fx = D(str(p.get("fx_krw_per_usd", "1400")))
     max_notional = D(str(sc["max_order_notional_usd"])) if sc.get("max_order_notional_usd") else None
     max_total = (D(str(sc["max_total_invested_krw"])) / fx) if sc.get("max_total_invested_krw") else None

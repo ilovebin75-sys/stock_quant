@@ -352,8 +352,8 @@ def filled_sells_in_cycle(rows, start, cycle_no, cycle_len, sessions):
     """현재 사이클(cycle_no) 안에서 체결(부분체결 포함)된 매도 횟수. 날짜별 회차는 시작일 기준 거래일 수로 계산한다."""
     n, base = 0, start.replace("-", "")
     for it in rows:
-        if it["side"] != "SELL" or not it["filled_qty"] or it["trading_day"] < base or it.get("slot") == "X":
-            continue                                                    # 전량 청산 매도(슬롯 X)는 '사이클당 익절 1회'에 세지 않는다
+        if it["side"] != "SELL" or not it["filled_qty"] or it["trading_day"] < base or it.get("slot") in ("X", "P1", "P2", "P3"):
+            continue                                                    # 청산(X)·부분 매도(P1~P3)는 '사이클당 익절 1회'에 세지 않는다
         try:
             ny = datetime.strptime(it["trading_day"], "%Y%m%d").replace(hour=12, tzinfo=NY)
             info = sessions.info(ny, start)
@@ -362,6 +362,22 @@ def filled_sells_in_cycle(rows, start, cycle_no, cycle_len, sessions):
         if info["is_session"] and cycle_position(info["n_sessions"], cycle_len)[0] == cycle_no:
             n += 1
     return n
+
+
+def sold_slots_in_cycle(rows, start, cycle_no, cycle_len, sessions):
+    """[2026-12-10] 현재 사이클 안에서 체결(부분체결 포함)된 매도 슬롯 이름 집합 (오늘 포함)."""
+    out, base = set(), start.replace("-", "")
+    for it in rows:
+        if it["side"] != "SELL" or not it["filled_qty"] or it["trading_day"] < base:
+            continue
+        try:
+            ny = datetime.strptime(it["trading_day"], "%Y%m%d").replace(hour=12, tzinfo=NY)
+            info = sessions.info(ny, start)
+        except Blocked:
+            continue
+        if info["is_session"] and cycle_position(info["n_sessions"], cycle_len)[0] == cycle_no:
+            out.add(it.get("slot"))
+    return out
 
 
 def exit_filled_before_today(rows, start, cycle_no, cycle_len, sessions, today):
@@ -582,6 +598,7 @@ def run_strategy(strategy, sc, g, db, sessions, io, now, *, live=False, transpor
               filled_slots_today={it["slot"] for it in rows if it["trading_day"] == today and it["filled_qty"] > 0},
               ever_bought=any(it["state"] in SENT_STATES and it["side"] == "BUY" for it in rows),
               filled_sells_this_cycle=filled_sells_in_cycle(rows, start, cycle_no, strategy.cycle_len, sessions),
+              cycle_sold_slots=sold_slots_in_cycle(rows, start, cycle_no, strategy.cycle_len, sessions),
               exit_done_before_today=exit_filled_before_today(rows, start, cycle_no, strategy.cycle_len, sessions, today),
               history_rows=[dict(it) for it in rows])
     ctx.last_rebase = journal.last_rebase(db, strategy.strategy_id)

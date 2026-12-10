@@ -142,7 +142,7 @@ def render_table(ref_day, rows):
     return "\n".join(out)
 
 
-SLOT_KO = {"S": "익절", "X": "전량청산"}
+SLOT_KO = {"S": "익절", "X": "전량청산", "P1": "매도1", "P2": "매도2", "P3": "매도3"}
 TYPE_KO = {"LIMIT": "지정가", "LOC": "LOC"}
 
 

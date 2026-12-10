@@ -53,6 +53,7 @@ def compute_trend(rows, today, min_bars=90, max_stale_days=5):
     - 봉이 min_bars 개 미만이거나, 마지막 완결 봉이 max_stale_days 일보다 오래됐거나, 형식이 이상하면 None (= 매도 보류)
     """
     bars, hl, lows = {}, {}, {}
+    today_open = None
     for r in rows or []:
         try:
             d = datetime.strptime(str(r["dt"]).strip(), "%Y%m%d").date()
@@ -61,6 +62,12 @@ def compute_trend(rows, today, min_bars=90, max_stale_days=5):
             return None
         if c <= 0:
             return None
+        if d == today:                                          # [2026-12-10] 오늘(진행 중) 봉의 시가만 따로 보관 (EMA 에는 쓰지 않음). 없거나 이상하면 None
+            try:
+                o = Decimal(str(r["open_pric"]).replace(",", "").strip().lstrip("+-"))
+                today_open = o if o > 0 else None
+            except Exception:
+                today_open = None
         if d >= today:
             continue
         bars[d] = c
@@ -86,6 +93,7 @@ def compute_trend(rows, today, min_bars=90, max_stale_days=5):
     return {"previous_close": closes[-1], "ema20": ema(closes, 20), "ema60": ema(closes, 60),
             "rsi14": rsi_wilder(closes, 14), "sma200": (sum(closes[-200:]) / 200 if len(closes) >= 200 else None), "bars": len(closes), "last_date": days[-1].isoformat(),
             "macd": None if mc is None else mc[0], "macd_signal": None if mc is None else mc[1],   # MACD(12,26,9) 직전 종가 기준
+            "today_open": today_open,                           # 오늘 시가(오늘 봉이 일봉 조회에 있을 때만, 없으면 None) - 부분 매도 P1~P3 용
             "lows": lows,                                       # {YYYYMMDD: 저가} 완결 봉 (저가가 정상인 봉만)
             "closes": [(d.strftime("%Y%m%d"), bars[d]) for d in days],   # 완결 봉 전체(오래된 순). MACD 처럼 시계열이 필요한 전략용
             # (날짜, 고가, 저가, 종가) 완결 봉 전체. 한 봉이라도 고가/저가가 없으면 None (일목균형표 전략은 주문 보류)
