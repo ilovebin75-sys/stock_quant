@@ -115,6 +115,21 @@ class Tiers(unittest.TestCase):
             self.assertFalse(st._ema_sell_on())
 
 
+class K2Tiers(Tiers):
+    """K2 tqqq_qld (qt/k2/strategies/tqqq_qld.py) 도 같은 규칙. 판정 시간창은 청산(X)과 같은 폐장 25분 전~10분 전."""
+    cfg = {**sc(10), "symbol": "TQQQ", "module": "k2.tqqq_qld", "cycle_len": 20, "sell_enabled": True}
+
+    def test_inherited_strategies_stay_off(self):
+        st = self.st(on=False)
+        self.assertFalse(st._ema_sell_on())
+
+    def test_window_is_25_to_10_before_close(self):
+        st = self.st()
+        self.assertTrue(st.wants_cancel_all(self.ctx(E[5] + 1, E[5] - 1, hm=(15, 36))))     # 폐장 24분 전: 안
+        self.assertFalse(st.wants_cancel_all(self.ctx(E[5] + 1, E[5] - 1, hm=(15, 20))))    # 폐장 40분 전: 밖
+        self.assertFalse(st.wants_cancel_all(self.ctx(E[5] + 1, E[5] - 1, hm=(15, 55))))    # 폐장 5분 전: 밖
+
+
 class EngineHelpers(unittest.TestCase):
     S = DatedSession({"20261110": 4, "20261111": 5})
 
@@ -169,9 +184,13 @@ class DashboardBacktest(unittest.TestCase):
         last.update(o=Decimal("205"), h=Decimal("206"), l=Decimal("194"), c=Decimal("195"))
         return out
 
+    MODULE = None
+
     def sim(self, on):
         from qt.bt import bt_dashboard as b
         sc = {**sc_(), "symbol": "TQQQ", "cycle_len": 20, "params": {"ema_sell_enabled": on}}
+        if self.MODULE:
+            sc["module"] = self.MODULE
         st = load_strategy("tqqq_qld", sc)
         bars = self.bars()
         return b.simulate(st, sc, bars, bars[-1]["d"], bars[-1]["d"], key="t_psell", init_shares=40)
@@ -185,3 +204,7 @@ class DashboardBacktest(unittest.TestCase):
         r = self.sim(False)
         self.assertEqual(r["counts"]["psell"], 0)
         self.assertEqual(r["end_shares"], 40)
+
+
+class K2DashboardBacktest(DashboardBacktest):
+    MODULE = "k2.tqqq_qld"
