@@ -109,7 +109,7 @@ class Tiers(unittest.TestCase):
         self.assertEqual(p.price, (c.bid * Decimal("0.97")).quantize(Decimal("0.01")))
 
     def test_inherited_strategies_stay_off(self):
-        for name in ("soxl_qld", "ant_qld"):
+        for name in ("soxl_qld",):
             c = dict(self.cfg); c["params"] = {}
             st = load_strategy(name, c)
             self.assertFalse(st._ema_sell_on())
@@ -153,6 +153,20 @@ class SpcxTiers(Tiers):
         st = self.st()
         sigs = [x["signal"] for x in st.sell_signals(self.ctx(E[5] + 1, E[5] - 1))]
         self.assertIn("SPCX_P_TRIGGERED", sigs)
+
+
+class AntTiers(Tiers):
+    """bin ant_qld 도 같은 규칙 (tqqq_qld 를 물려받음)."""
+    cfg = {**sc(10), "symbol": "ANT", "cycle_len": 20, "sell_enabled": True}
+
+    def st(self, on=True, **params):
+        c = dict(self.cfg)
+        c["params"] = {"ema_sell_enabled": on, **params}
+        return load_strategy("ant_qld", c)
+
+    def test_signal_prefix_by_symbol(self):
+        sigs = [x["signal"] for x in self.st().sell_signals(self.ctx(E[5] + 1, E[5] - 1))]
+        self.assertIn("ANT_P_TRIGGERED", sigs)
 
 
 class K2SpcxTiers(K2Tiers):
