@@ -130,6 +130,16 @@ class K2Tiers(Tiers):
         self.assertFalse(st.wants_cancel_all(self.ctx(E[5] + 1, E[5] - 1, hm=(15, 55))))    # 폐장 5분 전: 밖
 
 
+class K2QldTiers(K2Tiers):
+    """K2 qld (qt/k2/strategies/qld.py, QLD 종목) 도 같은 규칙."""
+    cfg = {**sc(10), "symbol": "QLD", "module": "k2.qld", "cycle_len": 20, "sell_enabled": True}
+
+    def test_signal_prefix(self):
+        st = self.st()
+        sigs = [x["signal"] for x in st.sell_signals(self.ctx(E[5] + 1, E[5] - 1))]
+        self.assertIn("QLD_P_TRIGGERED", sigs)
+
+
 class EngineHelpers(unittest.TestCase):
     S = DatedSession({"20261110": 4, "20261111": 5})
 
@@ -208,3 +218,7 @@ class DashboardBacktest(unittest.TestCase):
 
 class K2DashboardBacktest(DashboardBacktest):
     MODULE = "k2.tqqq_qld"
+
+
+class K2QldDashboardBacktest(DashboardBacktest):
+    MODULE = "k2.qld"

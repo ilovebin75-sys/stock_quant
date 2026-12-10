@@ -30,7 +30,7 @@ def ema_list(v, n):
     return out
 
 
-def run(bars, start, end, budget=500000, x_mode="half", p_rules=(), sellmult=1.0, skipA=False, tp=1.15, cyc=20):
+def run(bars, start, end, budget=500000, x_mode="half", p_rules=(), sellmult=1.0, skipA=False, tp=1.15, cyc=20, qty=None):
     """x_mode: 'none' | 'half'(현재 규칙, 사이클당 1회 50%) | 'full'(예전 규칙: 조건 맞을 때마다 전량)."""
     c_all = [float(b["c"]) for b in bars]
     e = {n: ema_list(c_all, n) for n in (5, 10, 20, 60)}
@@ -72,7 +72,7 @@ def run(bars, start, end, budget=500000, x_mode="half", p_rules=(), sellmult=1.0
         # B (2회차부터)
         if not s_fill and cday is not None and cday >= 2 and sh >= 1:
             bp = round(cost / sh - 1.0, 2)
-            q = int(budget // (bp * FX)) if bp > 0 else 0
+            q = (qty if bp > 0 else 0) if qty else (int(budget // (bp * FX)) if bp > 0 else 0)      # qty: A/B 고정 수량(주)
             if q >= 1 and l <= bp:
                 px = min(bp, o)
                 amt = px * q * (1 + FEE)
@@ -115,7 +115,7 @@ def run(bars, start, end, budget=500000, x_mode="half", p_rules=(), sellmult=1.0
                     sold_p = True
         # A (종가 LOC)
         if not s_fill and not exited and not (skipA and sold_p):
-            q = int(budget // (round(c * 1.10, 2) * FX))
+            q = qty if qty else int(budget // (round(c * 1.10, 2) * FX))
             if q >= 1:
                 amt = c * q * (1 + FEE)
                 sh += q
@@ -148,6 +148,7 @@ VARIANTS = [
     ("기준+P1", dict(x_mode="half", p_rules=("P1",))),
     ("기준+P2", dict(x_mode="half", p_rules=("P2",))),
     ("기준+P3", dict(x_mode="half", p_rules=("P3",))),
+    ("기준+P1+P2", dict(x_mode="half", p_rules=("P1", "P2"))),
     ("기준+P1+P2+P3", dict(x_mode="half", p_rules=("P1", "P2", "P3"))),
     ("청산없음", dict(x_mode="none", p_rules=())),
     ("청산없음+P1", dict(x_mode="none", p_rules=("P1",))),
@@ -168,6 +169,8 @@ def main():
     ap.add_argument("--skipA", action="store_true")
     ap.add_argument("--notp", action="store_true", help="익절(S) 없음")
     ap.add_argument("--budget", type=float, default=500000)
+    ap.add_argument("--qty", type=int, default=None, help="A/B 고정 수량(주). 주면 --budget 무시")
+    ap.add_argument("--tp", type=float, default=1.15, help="익절 배수")
     ap.add_argument("--json", default=None)
     a = ap.parse_args()
     bars = load_bars(a.data)
@@ -185,7 +188,7 @@ def main():
         print(f"\n===== {lab} ({s} ~ {e}) =====")
         print(f"{'전략':<26}{'손익$':>9}{'최대원가$':>10}{'수익률%':>9}{'최대낙폭$':>10}{'최악평가%':>10}{'끝보유':>6}  건수")
         for name, kw in VARIANTS:
-            r = run(bars, s, e, a.budget, sellmult=a.sellmult, skipA=a.skipA, tp=(None if a.notp else 1.15), **kw)
+            r = run(bars, s, e, a.budget, sellmult=a.sellmult, skipA=a.skipA, tp=(None if a.notp else a.tp), qty=a.qty, **kw)
             out[(lab, name)] = r
             c = r["cnt"]
             print(f"{name:<26}{r['pnl']:>9.0f}{r['peak']:>10.0f}{r['ret']*100:>9.1f}{r['mdd']:>10.0f}{r['worst']*100:>10.1f}{r['sh']:>6}  "

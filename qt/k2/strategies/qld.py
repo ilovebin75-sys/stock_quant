@@ -28,13 +28,14 @@ from ...core.common import CENT, Blocked, dec, hhmm
 from ...core.types import OrderPlan
 from ...strategies.base import BaseStrategy
 from ...strategies.schd import ema_series
+from .ema_sell import EmaSellMixin
 
 def tp_qty(shares, fraction=Decimal("0.20")):
     """익절 수량 = 보유 x 비율 (내림). 1주 미만이면 0 -> 익절 주문을 내지 않는다 (비율 20% 면 5주 이상 보유해야 매도)."""
     return min(shares, int((Decimal(shares) * fraction).to_integral_value(rounding=ROUND_FLOOR)))
 
 
-class Strategy(BaseStrategy):
+class _QldCore(BaseStrategy):
     cycle_len = 20
 
     def _p(self, key, default=None):
@@ -287,3 +288,6 @@ class Strategy(BaseStrategy):
         m = self._p("exit_before_close_min", 25)
         return f"\n[청산] 폐장 {m}분 전 EMA{n1}>EMA{n2} 이고 현재가<EMA{n1} 이면 미체결 전부 취소 후 보유의 {float(self._p('exit_sell_ratio', '0.5')) * 100:g}% 매도 (회차는 그대로 이어감, 사이클당 1회)"
 
+
+class Strategy(EmaSellMixin, _QldCore):
+    """[2026-12-11] 부분 매도 P1/P2/P3(ema_sell.py, params.ema_sell_enabled 기본 꺼짐)를 얹은 QLD 전략. 이 클래스를 물려받는 다른 k2 전략도 같은 스위치를 갖지만 기본 꺼짐이라 영향 없음."""
