@@ -211,9 +211,10 @@ def simulate(st, sc, bars, start, end, sig=None, vix=None, long_started_from=Non
     shares, cost = 0, D(0)
     realized, fees = D(0), D(0)
     hist, series, monthly = [], [], {}
-    counts = {"buy": 0, "sell": 0, "tp": 0, "exit": 0, "stop": 0}
+    counts = {"buy": 0, "sell": 0, "tp": 0, "exit": 0, "stop": 0, "psell": 0}
     cycle_len = getattr(st, "cycle_len", None) or 40
     cycle_day, sells_in_cycle, ever_bought = 1, 0, False
+    cyc_slots, exit_done = set(), False                                  # [12-11] 현재 사이클에서 체결된 매도 슬롯 / 청산(X) 체결 여부 (실매매 엔진과 같은 규칙)
     in_mkt, peak_cost, first_buy, skipped = 0, D(0), None, 0
     days = [b for b in bars if start <= b["d"] <= end]
     prev_d = None
@@ -232,6 +233,8 @@ def simulate(st, sc, bars, start, end, sig=None, vix=None, long_started_from=Non
         today = d.strftime("%Y%m%d")
         existing, filled = set(), set()
         sold_today = False
+        tp_sold_today = False                                            # 청산(X)·부분매도(P1~P3)가 아닌 매도(익절 등)
+        sold_slots_today = set()
 
         def trend_at(price_sig):
             if sig_bars:
@@ -252,8 +255,9 @@ def simulate(st, sc, bars, start, end, sig=None, vix=None, long_started_from=Non
             return Ctx(now_ny=datetime.combine(d, tm, tzinfo=NY), session_open=datetime.combine(d, time(9, 30), tzinfo=NY),
                        session_close=datetime.combine(d, time(16, 0), tzinfo=NY), cycle_no=1, cycle_day=cycle_day,
                        shares=shares, avg_cost=avg, ask=price, bid=price, last_price=price,
-                       existing_slots_today=set(existing), trend=trend, filled_slots_today=set(filled),
+                       existing_slots_today=set(existing), trend=(dict(trend, today_open=o) if trend else trend), filled_slots_today=set(filled),
                        ever_bought=ever_bought, filled_sells_this_cycle=sells_in_cycle, history_rows=list(hist),
+                       cycle_sold_slots=set(cyc_slots) | set(sold_slots_today), exit_done_before_today=exit_done,
                        vix=v_hist, vix_now=v_now, prev_session=prev_d.isoformat() if prev_d else None,
                        long_started=(long_started_from is None or (long_started_from != "never" and d >= long_started_from)))
 
@@ -280,7 +284,7 @@ def simulate(st, sc, bars, start, end, sig=None, vix=None, long_started_from=Non
                          "fill_price": str(px), "created_utc": f"{d.isoformat()}T20:00:00+00:00"})
 
         def do_sell(px, q, slot):
-            nonlocal shares, cost, realized, fees, sold_today
+            nonlocal shares, cost, realized, fees, sold_today, tp_sold_today
             q = min(q, shares)
             if q <= 0:
                 return
@@ -288,12 +292,16 @@ def simulate(st, sc, bars, start, end, sig=None, vix=None, long_started_from=Non
             fee = px * q * FEE
             realized += px * q - fee - avg * q; fees += fee
             shares -= q; cost = avg * shares
-            sold_today = True; filled.add(slot)
+            sold_today = True; filled.add(slot); sold_slots_today.add(slot)
+            if slot not in ("X", "P1", "P2", "P3"):
+                tp_sold_today = True
             counts["sell"] += 1
             if slot == "S":
                 counts["tp"] += 1
             elif slot == "X":
                 counts["exit"] += 1
+            elif slot in ("P1", "P2", "P3"):
+                counts["psell"] += 1
             elif slot == "L":
                 counts["stop"] += 1
             hist.append({"trading_day": today, "slot": slot, "side": "SELL", "qty": q, "filled_qty": q, "state": "FILLED",
@@ -351,16 +359,22 @@ def simulate(st, sc, bars, start, end, sig=None, vix=None, long_started_from=Non
         monthly[d.strftime("%Y-%m")] = pnl
         if filled & {"A", "B", "E", "O"} or existing & {"A", "B", "O"}:
             ever_bought = True
-        if sold_today:
+        if tp_sold_today:
             sells_in_cycle += 1
+        cyc_slots |= sold_slots_today
+        if "X" in sold_slots_today:
+            exit_done = True
         if not ever_bought:
             cycle_day, sells_in_cycle = 1, 0
+            cyc_slots, exit_done = set(), False
         elif sold_today and getattr(st, "tp_resets_cycle", False):
             cycle_day, sells_in_cycle = 1, 0
+            cyc_slots, exit_done = set(), False
         else:
             cycle_day = cycle_day % cycle_len + 1
             if cycle_day == 1:
                 sells_in_cycle = 0
+                cyc_slots, exit_done = set(), False
         prev_d = d
     return {"series": series, "realized": realized, "fees": fees, "counts": counts, "in_market": in_mkt,
             "peak_cost": peak_cost, "first_buy": first_buy, "end_shares": shares, "end_cost": cost,

@@ -7,6 +7,7 @@ from qt.core.indicators import compute_trend
 from qt.strategies import load_strategy
 from qt.strategies.schd import ema_series
 from qt.tests.test_core import sc
+sc_ = sc
 from qt.tests.test_exit_once_per_cycle import UP, DatedSession, mk, row
 
 BASE = [c for _, c in UP]
@@ -152,3 +153,35 @@ class TodayOpen(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class DashboardBacktest(unittest.TestCase):
+    """대시보드 백테스트 시뮬레이터가 오늘 시가·사이클 매도 기록을 전략에 넘겨 매도 1·2·3 이 반영되는지."""
+
+    def bars(self):
+        from datetime import date, timedelta
+        out = []
+        for i in range(101):
+            d = date(2026, 8, 1) + timedelta(days=i)
+            c = Decimal(100 + i)
+            out.append({"d": d, "o": c - 1, "h": c + 1, "l": c - 2, "c": c})
+        last = out[-1]                                                   # 마지막 날: 시가 > EMA5, 종가 < EMA5 (EMA20 위)
+        last.update(o=Decimal("205"), h=Decimal("206"), l=Decimal("194"), c=Decimal("195"))
+        return out
+
+    def sim(self, on):
+        from qt.bt import bt_dashboard as b
+        sc = {**sc_(), "symbol": "TQQQ", "cycle_len": 20, "params": {"ema_sell_enabled": on}}
+        st = load_strategy("tqqq_qld", sc)
+        bars = self.bars()
+        return b.simulate(st, sc, bars, bars[-1]["d"], bars[-1]["d"], key="t_psell", init_shares=40)
+
+    def test_psell_reflected_when_on(self):
+        r = self.sim(True)
+        self.assertEqual(r["counts"]["psell"], 1)
+        self.assertEqual(r["end_shares"], 36)
+
+    def test_off_no_psell(self):
+        r = self.sim(False)
+        self.assertEqual(r["counts"]["psell"], 0)
+        self.assertEqual(r["end_shares"], 40)
