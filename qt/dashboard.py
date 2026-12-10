@@ -765,7 +765,7 @@ def summarize(sid, sc, st, kind):
         else:
             fr = Decimal(str(p.get("tp_sell_fraction", "0.20")))
             add("익절", f"{p.get('s_start_ny', '09:30')} NY 이후 지정가 @ 평단 × {tpm} 에 보유의 {int(fr * 100)}% (내림, {int(1 / fr) if fr else '-'}주 미만이면 없음) · 사이클당 1회 · 익절한 날은 이후 매수 없음")
-        ex = []
+        ex, sep = [], []                                                    # sep: 청산 줄 밖에 따로 보여 줄 행 (라벨, 내용)
         try:
             if hasattr(st, "_exit_on") and st._exit_on():
                 sell_txt = (f"보유의 {float(p.get('exit_sell_ratio', '0.5')) * 100:g}% (내림, 최소 1주)" if hasattr(st, "_exit_qty") else "전량")
@@ -779,14 +779,14 @@ def summarize(sid, sc, st, kind):
             if hasattr(st, "_ema_sell_on") and mod != "ant_qld":                 # ant_qld 는 매도1·2·3 을 쓰지 않아 표시 안 함
                 _pw = (f"마감 {p.get('exit_before_close_min')}분 전~{p.get('exit_end_before_close_min', 10)}분 전" if p.get("exit_before_close_min") is not None
                        else ("마감 25분 전~10분 전" if hasattr(st, "_exit_window") else "마감 30분 전~10분 전"))
-                ex.append(("매도1·2·3 [켜짐]: " if st._ema_sell_on() else "매도1·2·3 [꺼짐 - 현재 적용 안 됨, params.ema_sell_enabled=true 로 켬]: ") + f"EMA20>EMA60 상승 구간에서 {_pw}, 오늘 시가가 EMA5 위 -> 현재가<EMA5 이면 보유 10% / 시가 EMA10~EMA5 -> 현재가<EMA10 이면 20% / 시가 EMA20~EMA10 -> 현재가<EMA20 이면 20% 매도 (각각 사이클당 1회, 청산 우선, 매도한 날 A 매수 없음)")
+                sep.append(("매도1·2·3 조건", ("[켜짐] " if st._ema_sell_on() else "[꺼짐 - 현재 적용 안 됨, params.ema_sell_enabled=true 로 켬] ") + f"EMA20>EMA60 상승 구간에서 {_pw}, 오늘 시가가 EMA5 위 -> 현재가<EMA5 이면 보유 10% / 시가 EMA10~EMA5 -> 현재가<EMA10 이면 20% / 시가 EMA20~EMA10 -> 현재가<EMA20 이면 20% 매도 (각각 사이클당 1회, 청산 우선, 매도한 날 A 매수 없음)"))
         except Exception:
             pass
         try:
             if mod == "soxl_qld" and hasattr(st, "_stop_on"):
-                ex.append(("손절 [켜짐]: " if st._stop_on() else "손절 [꺼짐 - 현재 적용 안 됨, params.stop_loss_enabled=true 로 켬]: ")
+                sep.append(("손절", ("[켜짐] " if st._stop_on() else "[꺼짐 - 현재 적용 안 됨, params.stop_loss_enabled=true 로 켬] ")
                           + "손절가 = 사이클 첫 매수 체결일 저가와 그 전 거래일 저가 중 낮은 값 (그 사이클 동안 유지) · 첫 매수 체결일 다음 거래일부터 정규장 중 현재가가 손절가보다 낮으면 "
-                            "미체결 주문 전부 취소 후 보유 전량 매도 @ 매수호가 × 0.97 · 손절한 날은 A/B/익절/매도1·2·3 주문 없음 · 손절 매도 체결 뒤 다음 거래일부터 새 1회차(MACD 골든크로스일 때 A부터)")
+                            "미체결 주문 전부 취소 후 보유 전량 매도 @ 매수호가 × 0.97 · 손절한 날은 A/B/익절/매도1·2·3 주문 없음 · 손절 매도 체결 뒤 다음 거래일부터 새 1회차(MACD 골든크로스일 때 A부터)"))
             elif hasattr(st, "_stop_on") and st._stop_on():
                 ex.append("손절: 사이클 첫 매수일·전일 저가 중 낮은 값 아래로 내려오면 전량")
         except Exception:
@@ -794,6 +794,8 @@ def summarize(sid, sc, st, kind):
         if p.get("stop_loss_enabled") is True and mod in ("tsll", "metu"):
             ex.append(f"손절: 현재가 ≤ 평단 × {p.get('stop_loss_multiplier', '0.75')} 이면 전량")
         add("청산", " · ".join(ex) if ex else "없음 (사이클 끝에도 홀딩)")
+        for _lbl, _txt in sep:
+            add(_lbl, _txt)
         try:
             if hasattr(st, "_ema_sell_on") and mod != "ant_qld":                 # ant_qld 는 매도1·2·3 을 쓰지 않아 표시 안 함
                 sym = str(getattr(st, "symbol", "") or "").upper()
