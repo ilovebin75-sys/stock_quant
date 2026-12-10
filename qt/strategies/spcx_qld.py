@@ -84,15 +84,15 @@ class _SpcxCore(_Qld):
     def sell_signals(self, ctx):
         out = super().sell_signals(ctx)
         if self._exit_on() and self._exit_done(ctx) and self.in_entry_window(ctx):
-            out.append({"signal": "SPCX_EXIT_DONE_THIS_CYCLE", "note": "이번 사이클에 이미 청산함 - 청산 판단 없음, A/B 매수 계속"})
+            out.append({"signal": f"{self.symbol}_EXIT_DONE_THIS_CYCLE", "note": "이번 사이클에 이미 청산함 - 청산 판단 없음, A/B 매수 계속"})
         if self._exit_time(ctx) and "X" not in ctx.existing_slots_today:
             try:
                 ex = self.exit_check(ctx)
             except Blocked as exc:
-                return out + [{"signal": "SPCX_EXIT_BLOCKED", "reason": str(exc)}]
+                return out + [{"signal": f"{self.symbol}_EXIT_BLOCKED", "reason": str(exc)}]
             if ex is None:
-                return out + [{"signal": "SPCX_EXIT_DATA_UNAVAILABLE"}]
-            out.append({"signal": "SPCX_EXIT_TRIGGERED" if ex["trigger"] else "SPCX_EXIT_NOT_TRIGGERED",
+                return out + [{"signal": f"{self.symbol}_EXIT_DATA_UNAVAILABLE"}]
+            out.append({"signal": f"{self.symbol}_EXIT_TRIGGERED" if ex["trigger"] else f"{self.symbol}_EXIT_NOT_TRIGGERED",
                         "price": f"{ex['price']:.2f}", f"ema{ex['fast_n']}": f"{ex['ema_fast']:.2f}",
                         f"ema{ex['slow_n']}": f"{ex['ema_slow']:.2f}", "action": "CANCEL_ALL_AND_SELL_PART" if ex["trigger"] else None})
         return out

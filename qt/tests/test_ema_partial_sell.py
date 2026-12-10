@@ -197,6 +197,18 @@ class UsdQldTiers(Tiers):
         self.assertIn("USD_P_TRIGGERED", sigs)
 
 
+class ExitSignalName(Tiers):
+    """청산 신호 이름은 종목 이름으로 (예전에는 모든 전략이 SPCX_EXIT_* 로 찍혔음)."""
+    def test_exit_signal_uses_symbol(self):
+        for name, sym in (("tqqq_qld", "TQQQ"), ("usd_qld", "USD"), ("qld", "QLD")):
+            c = dict(self.cfg); c["symbol"] = sym; c["params"] = {}
+            if name == "qld": c["module"] = "qld_new"
+            st = load_strategy(name, c)
+            sigs = [x["signal"] for x in st.sell_signals(self.ctx(E[20] + 1, E[20] + 1))]
+            self.assertIn(f"{sym}_EXIT_NOT_TRIGGERED", sigs)
+            self.assertFalse([x for x in sigs if x.startswith("SPCX_")], sigs)
+
+
 class K2SpcxTiers(K2Tiers):
     """K2 spcx_qld (qld 를 물려받음) 도 같은 규칙."""
     cfg = {**sc(10), "symbol": "SPCX", "module": "k2.spcx_qld", "cycle_len": 20, "sell_enabled": True}
