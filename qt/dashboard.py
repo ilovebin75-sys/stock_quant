@@ -776,8 +776,8 @@ def summarize(sid, sc, st, kind):
         except Exception:
             pass
         try:
-            if hasattr(st, "_ema_sell_on") and st._ema_sell_on():
-                ex.append("매도1·2·3: EMA20>EMA60 상승 구간에서 마감 30분 전~10분 전, 오늘 시가가 EMA5 위 -> 현재가<EMA5 이면 보유 10% / 시가 EMA10~EMA5 -> 현재가<EMA10 이면 20% / 시가 EMA20~EMA10 -> 현재가<EMA20 이면 20% 매도 (각각 사이클당 1회, 청산 우선, 매도한 날 A 매수 없음)")
+            if hasattr(st, "_ema_sell_on"):
+                ex.append(("매도1·2·3 [켜짐]: " if st._ema_sell_on() else "매도1·2·3 [꺼짐 - 현재 적용 안 됨, params.ema_sell_enabled=true 로 켬]: ") + "EMA20>EMA60 상승 구간에서 마감 30분 전~10분 전, 오늘 시가가 EMA5 위 -> 현재가<EMA5 이면 보유 10% / 시가 EMA10~EMA5 -> 현재가<EMA10 이면 20% / 시가 EMA20~EMA10 -> 현재가<EMA20 이면 20% 매도 (각각 사이클당 1회, 청산 우선, 매도한 날 A 매수 없음)")
         except Exception:
             pass
         try:
