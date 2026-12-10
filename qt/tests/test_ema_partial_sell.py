@@ -183,6 +183,20 @@ class QldNewTiers(Tiers):
         self.assertIn("QLD_P_TRIGGERED", sigs)
 
 
+class UsdQldTiers(Tiers):
+    """bin usd_qld — tqqq_qld 와 같은 규칙, 종목 USD."""
+    cfg = {**sc(10), "symbol": "USD", "cycle_len": 20, "sell_enabled": True}
+
+    def st(self, on=True, **params):
+        c = dict(self.cfg)
+        c["params"] = {"ema_sell_enabled": on, **params}
+        return load_strategy("usd_qld", c)
+
+    def test_signal_prefix_by_symbol(self):
+        sigs = [x["signal"] for x in self.st().sell_signals(self.ctx(E[5] + 1, E[5] - 1))]
+        self.assertIn("USD_P_TRIGGERED", sigs)
+
+
 class K2SpcxTiers(K2Tiers):
     """K2 spcx_qld (qld 를 물려받음) 도 같은 규칙."""
     cfg = {**sc(10), "symbol": "SPCX", "module": "k2.spcx_qld", "cycle_len": 20, "sell_enabled": True}

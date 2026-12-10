@@ -776,7 +776,7 @@ def summarize(sid, sc, st, kind):
         except Exception:
             pass
         try:
-            if hasattr(st, "_ema_sell_on") and mod in ("tqqq_qld", "soxl_qld", "qld", "spcx_qld", "ant_qld", "qld_new"):
+            if hasattr(st, "_ema_sell_on") and mod in ("tqqq_qld", "soxl_qld", "qld", "spcx_qld", "ant_qld", "qld_new", "usd_qld"):
                 _pw = (f"마감 {p.get('exit_before_close_min')}분 전~{p.get('exit_end_before_close_min', 10)}분 전" if p.get("exit_before_close_min") is not None
                        else ("마감 25분 전~10분 전" if hasattr(st, "_exit_window") else "마감 30분 전~10분 전"))
                 sep.append(("매도1·2·3 조건", ("[켜짐] " if st._ema_sell_on() else "[꺼짐 - 현재 적용 안 됨, params.ema_sell_enabled=true 로 켬] ") + f"EMA20>EMA60 상승 구간에서 {_pw}, 오늘 시가가 EMA5 위 -> 현재가<EMA5 이면 보유 10% / 시가 EMA10~EMA5 -> 현재가<EMA10 이면 20% / 시가 EMA20~EMA10 -> 현재가<EMA20 이면 20% 매도 (각각 사이클당 1회, 청산 우선, 매도한 날 A 매수 없음)"))
@@ -797,7 +797,7 @@ def summarize(sid, sc, st, kind):
         for _lbl, _txt in sep:
             add(_lbl, _txt)
         try:
-            if hasattr(st, "_ema_sell_on") and mod in ("tqqq_qld", "soxl_qld", "qld", "spcx_qld", "ant_qld", "qld_new"):
+            if hasattr(st, "_ema_sell_on") and mod in ("tqqq_qld", "soxl_qld", "qld", "spcx_qld", "ant_qld", "qld_new", "usd_qld"):
                 sym = str(getattr(st, "symbol", "") or "").upper()
                 if sym == "SOXL":
                     body = ("2026년에 가장 효과가 컸습니다 (SOXL 기준 수익률 105% 대 88%, 손익 $22,333 대 $21,558, 최대낙폭 $27,412 대 $36,817 — 매도1·2·3이 없을 때보다 수익도 크고 낙폭도 작음) · "
@@ -809,6 +809,10 @@ def summarize(sid, sc, st, kind):
                 elif sym == "ANT":
                     body = ("ANT는 일봉 데이터가 거의 없어 백테스트로 효과를 판단할 수 없습니다 · "
                             "다른 종목(TQQQ·SOXL·QLD) 결과는 하락 구간 낙폭을 줄이고 상승장 손익($)을 덜 가져가는 경향 · 기준: 다른 종목 일봉 백테스트")
+                elif sym == "USD":
+                    body = ("수익률은 줄지만 낙폭도 줄고 2026년에 더 좋았습니다 (USD 기준 2026년 수익률 10.6% 대 7.7%, 손익 $1,006 대 $758, 최대낙폭 $6,968 대 $7,845 — 매도1·2·3이 없을 때보다 낙폭 약 11% 감소) · "
+                            "단점은 상승장에서 손익($)을 덜 가져간다는 것 (2023년 $5,513 대 $6,079, 2025년 $13,072 대 $14,668, 2024년은 수익률 55.2% 대 51.7%로 오히려 높고 손익은 $4,381 대 $4,586) · "
+                            "2023~2026년 합계로는 손익 $27,485 대 $30,363, 수익률 117.0% 대 124.9%, 최대낙폭 $8,612 대 $9,202 · 기준: USD 일봉 백테스트, 익절 1.15 + 청산 50% 현재 규칙 대비, 1회 주문 25만원, 종가 근사")
                 elif sym == "QLD" and mod == "qld_new":
                     body = ("수익률은 비슷하고 낙폭이 줄어듭니다 (QLD 기준 2023~2026년 연속 운용 수익률 86.3% 대 85.9%, 최대낙폭 $3,105 대 $3,562 — 매도1·2·3이 없을 때보다 낙폭 약 13% 감소) · "
                             "2026년에는 손익 $2,633 대 $2,486, 수익률 20.1% 대 18.6%로 더 좋았음 · 단점은 상승장에서 손익($)을 덜 가져간다는 것 (2023년 $4,068 대 $4,244, 2024년 $2,144 대 $2,572, 2025년 $4,471 대 $5,175, 4년 합계 $13,637 대 $14,958) · "
