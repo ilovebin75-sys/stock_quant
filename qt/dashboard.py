@@ -776,7 +776,7 @@ def summarize(sid, sc, st, kind):
         except Exception:
             pass
         try:
-            if hasattr(st, "_ema_sell_on"):
+            if hasattr(st, "_ema_sell_on") and mod != "ant_qld":                 # ant_qld 는 매도1·2·3 을 쓰지 않아 표시 안 함
                 ex.append(("매도1·2·3 [켜짐]: " if st._ema_sell_on() else "매도1·2·3 [꺼짐 - 현재 적용 안 됨, params.ema_sell_enabled=true 로 켬]: ") + "EMA20>EMA60 상승 구간에서 마감 30분 전~10분 전, 오늘 시가가 EMA5 위 -> 현재가<EMA5 이면 보유 10% / 시가 EMA10~EMA5 -> 현재가<EMA10 이면 20% / 시가 EMA20~EMA10 -> 현재가<EMA20 이면 20% 매도 (각각 사이클당 1회, 청산 우선, 매도한 날 A 매수 없음)")
         except Exception:
             pass
@@ -788,6 +788,13 @@ def summarize(sid, sc, st, kind):
         if p.get("stop_loss_enabled") is True and mod in ("tsll", "metu"):
             ex.append(f"손절: 현재가 ≤ 평단 × {p.get('stop_loss_multiplier', '0.75')} 이면 전량")
         add("청산", " · ".join(ex) if ex else "없음 (사이클 끝에도 홀딩)")
+        try:
+            if hasattr(st, "_ema_sell_on") and mod != "ant_qld":                 # ant_qld 는 매도1·2·3 을 쓰지 않아 표시 안 함
+                add("매도1·2·3 특징", ("[켜짐] " if st._ema_sell_on() else "[꺼짐] ") + "약세인 2026년에도 흔들리지 않았습니다 (TQQQ 기준 수익률 32%, 손익 $9,885 — 매도1·2·3이 없을 때 $9,333보다 오히려 크고 최대낙폭도 작음) · "
+                    "단점은 상승장(2023~2024년)에서 수익을 덜 가져간다는 것 (2023년 수익률 45.5% 대 48.4%, 2024년 37.9% 대 40.6%) · "
+                    "2025년도 수익이 줄었음 (32.6% 대 36.5%) · 기준: TQQQ 일봉 백테스트, 익절 1.15 + 청산 50% 현재 규칙 대비, 종가 근사")
+        except Exception:
+            pass
         add("판정 시각", "A " + _close_window(p) + f" · B {p.get('b_start_ny', '09:45')} NY 이후 · 익절 {p.get('s_start_ny', '09:30')} NY 이후")
     if not sc.get("sell_enabled"):
         add("주의", "매도가 꺼져 있어 익절·청산 주문이 나가지 않습니다 (sell_enabled=false)")
