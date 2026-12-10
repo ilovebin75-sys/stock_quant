@@ -781,7 +781,11 @@ def summarize(sid, sc, st, kind):
         except Exception:
             pass
         try:
-            if hasattr(st, "_stop_on") and st._stop_on():
+            if mod == "soxl_qld" and hasattr(st, "_stop_on"):
+                ex.append(("손절 [켜짐]: " if st._stop_on() else "손절 [꺼짐 - 현재 적용 안 됨, params.stop_loss_enabled=true 로 켬]: ")
+                          + "손절가 = 사이클 첫 매수 체결일 저가와 그 전 거래일 저가 중 낮은 값 (그 사이클 동안 유지) · 첫 매수 체결일 다음 거래일부터 정규장 중 현재가가 손절가보다 낮으면 "
+                            "미체결 주문 전부 취소 후 보유 전량 매도 @ 매수호가 × 0.97 · 손절한 날은 A/B/익절/매도1·2·3 주문 없음 · 손절 매도 체결 뒤 다음 거래일부터 새 1회차(MACD 골든크로스일 때 A부터)")
+            elif hasattr(st, "_stop_on") and st._stop_on():
                 ex.append("손절: 사이클 첫 매수일·전일 저가 중 낮은 값 아래로 내려오면 전량")
         except Exception:
             pass
