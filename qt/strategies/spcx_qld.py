@@ -15,9 +15,10 @@ from ..core.types import OrderPlan
 from decimal import ROUND_HALF_UP
 from .qld import Strategy as _Qld
 from .schd import ema_series
+from .ema_sell import EmaSellMixin
 
 
-class Strategy(_Qld):
+class _SpcxCore(_Qld):
     label = "SPCX_QLD"
 
     def _a_window(self, ctx):
@@ -131,3 +132,7 @@ class Strategy(_Qld):
                 p = replace(p, qty=q, note=f"{p.note} 한도${cap}")
             out.append(p)
         return out
+
+
+class Strategy(EmaSellMixin, _SpcxCore):
+    """[2026-12-11] 부분 매도 P1/P2/P3(ema_sell.py, params.ema_sell_enabled 기본 꺼짐)를 얹은 SPCX_QLD 전략. 이 클래스를 물려받는 다른 전략도 같은 스위치를 갖지만 기본 꺼짐이라 영향 없음."""
