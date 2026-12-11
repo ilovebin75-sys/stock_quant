@@ -112,25 +112,88 @@ class Report(unittest.TestCase):
         self.assertIn("2026", perf.build_text("bin", yr, "year"))
 
 
+def bal_uv(sym, qty, uv, now):
+    q, uv, now = D(qty), D(uv), D(now)
+    return dict(bal(sym, qty, str(q * now), str(q * uv), str(q * (now - uv))), frgn_stk_book_uv=str(uv))
+
+
+class Baseline(unittest.TestCase):
+    def test_positions_from_balance(self):
+        rows = [bal_uv("QLD", 111, "100", "110"), bal("TSLL", 0, "0", "0", "0"),
+                dict(bal("SPCX", 4, "400", "360", "40")),                                 # 단가 없음 -> 매입금액/수량
+                dict(bal_uv("PDD", 1, "1", "1"), crnc_code="HKD")]
+        p = perf.positions_from_balance(rows)
+        self.assertEqual(p, {"QLD": {"shares": 111, "avg_cost": D("100")}, "SPCX": {"shares": 4, "avg_cost": D("90")}})
+
+    def test_sold_out_symbol_counts_as_zero(self):
+        from qt.weekly_report import account_fills
+        hist = [order("20261211", "1", "매도", 2, "120", sym="GOOGL")]
+        _, w = perf.trades_by_day(account_fills(hist), {"GOOGL": {"shares": 2, "avg_cost": D("100")}}, {})
+        self.assertEqual(w, [])                                    # 잔고 행 없음 = 0주 = 계산 수량 0 -> 경고 없음
+        _, w = perf.trades_by_day(account_fills(hist), {"GOOGL": {"shares": 3, "avg_cost": D("100")}}, {})
+        self.assertEqual(len(w), 1)
+        self.assertIn("키움 잔고(0주)", w[0])
+        self.assertNotIn("?", w[0])
+
+    def test_oversold_part_excluded_from_realized(self):
+        from qt.weekly_report import account_fills
+        hist = [order("20261211", "1", "매도", 3, "120", sym="NFLX")]          # 알려진 보유 1주 @100
+        t, w = perf.trades_by_day(account_fills(hist), {"NFLX": {"shares": 1, "avg_cost": D("100")}}, {})
+        self.assertEqual((t["20261211"]["pnl"], t["20261211"]["sell"]), (D("20"), D("360")))
+        self.assertIn("2주 더 매도됨", w[0])
+
+
 class RecordFlow(unittest.TestCase):
-    def test_collect_and_save_read_only(self):
-        with tempfile.TemporaryDirectory() as tmp:
-            cfg = Path(tmp) / "cfg.json"
-            cfg.write_text(json.dumps({"global": {"profile": "quant_x", "journal_path": str(Path(tmp) / "none.sqlite3")},
-                                       "weekly": {"base_date": "20261201"}, "strategies": {}}))
-            io = FakeIO([bal("QLD", 3, "360", "315", "45")], [{"crnc_code": "USD", "fc_ord_alowa": "10"}],
-                        [order("20261201", "1", "매수", 2, "100"), order("20261202", "2", "매수", 2, "110"),
-                         order("20261210", "3", "매도", 1, "120")])
-            s, trades, since = perf.collect(str(cfg), "x", io=io, day="20261210")
-            self.assertEqual((s["eval_usd"], s["unrealized_usd"], s["realized_usd"]), (D("360"), D("45"), D("15")))
-            self.assertIsNone(s["warnings"])
-            self.assertTrue(all(c[0] == "accounts" and c[1] in ("balance", "cash") for c in io.calls))
-            self.assertFalse((Path(tmp) / "none.sqlite3").exists())             # 주문 저널을 만들지 않음
-            con = perf.connect(str(Path(tmp) / "perf.sqlite3"))
-            perf.save_snapshot(con, s)
-            perf.save_trades(con, "x", trades, since)
-            snaps, tr = perf.load(con, "x")
-            self.assertEqual((len(snaps), snaps[0]["realized_usd"], tr["20261210"]["realized_usd"]), (1, "15", "15"))
+    def setUp(self):
+        self.tmp = tempfile.TemporaryDirectory()
+        t = Path(self.tmp.name)
+        self.cfg = t / "cfg.json"
+        self.cfg.write_text(json.dumps({"global": {"profile": "quant_x", "journal_path": str(t / "none.sqlite3")},
+                                        "weekly": {"base_date": "20200101", "base_positions": {"QLD": {"shares": 999}}},
+                                        "strategies": {}}))
+        self.con = perf.connect(str(t / "perf.sqlite3"))
+        self.cash = [{"crnc_code": "USD", "fc_ord_alowa": "10"}]
+
+    def tearDown(self):
+        self.con.close()
+        self.tmp.cleanup()
+
+    def record(self, day, balance, hist):
+        io = FakeIO(balance, self.cash, hist)
+        s, trades, since = perf.collect(str(self.cfg), "x", io=io, day=day, baseline=perf.baseline_of(self.con, "x", day))
+        perf.save_snapshot(self.con, s)
+        if trades is not None:
+            perf.save_trades(self.con, "x", trades, since)
+        return s, trades, io
+
+    def test_first_day_is_baseline_then_realized_from_balance(self):
+        old = [order("20250101", "9", "매수", 5, "50"), order("20261210", "8", "매수", 1, "100")]   # 기준일까지는 무시
+        s, trades, io = self.record("20261210", [bal_uv("QLD", 111, "100", "110"), bal_uv("TSLL", 408, "10", "11")], old)
+        self.assertIsNone(trades)
+        self.assertIsNone(s["realized_usd"])
+        self.assertIn("첫 기록일", s["warnings"])
+        self.assertEqual(io.calls, [("accounts", "balance"), ("accounts", "cash")])    # 기준일은 주문내역 조회 안 함
+        self.assertFalse((Path(self.tmp.name) / "none.sqlite3").exists())                # 주문 저널을 만들지 않음
+        hist = old + [order("20261211", "1", "매도", 11, "120"),                          # QLD (120-100) x 11 = +220
+                      order("20261211", "2", "매수", 8, "12", sym="TSLL"),
+                      order("20261211", "3", "매도", 2, "300", sym="NFLX")]               # 기준 잔고에 없음 -> 경고
+        s, trades, _ = self.record("20261211", [bal_uv("QLD", 100, "100", "111"), bal_uv("TSLL", 416, "10", "11")], hist)
+        self.assertEqual(s["realized_usd"], D("220"))                                    # 설정 base_positions(999주) 무시
+        self.assertEqual(set(trades), {"20261211"})
+        self.assertEqual(trades["20261211"]["buy"], D("96"))
+        w = s["warnings"].splitlines()
+        self.assertEqual(len(w), 1)
+        self.assertTrue(w[0].startswith("NFLX") and "키움 잔고(0주)" in w[0])
+        snaps, tr = perf.load(self.con, "x")
+        self.assertEqual([x["day"] for x in snaps], ["20261210", "20261211"])
+        rows = perf.daily_rows(snaps, tr)
+        self.assertEqual(rows[1]["realized_usd"], D("220"))
+        self.assertEqual(rows[1]["pnl_usd"], D("220") + D(snaps[1]["unrealized_usd"]) - D(snaps[0]["unrealized_usd"]))
+
+    def test_overwrite_first_day_rebaselines(self):
+        self.record("20261210", [bal_uv("QLD", 1, "100", "110")], [])
+        self.assertIsNone(perf.baseline_of(self.con, "x", "20261210"))                   # 같은 날 덮어쓰면 다시 기준일
+        self.assertEqual(perf.baseline_of(self.con, "x", "20261211")[0], "20261210")
 
 
 if __name__ == "__main__":
