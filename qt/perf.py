@@ -7,21 +7,22 @@
   python -m qt.perf report --period week        주별  (day | week | month | year)
   python -m qt.perf report --period month --account bin --from 2026-01-01 --csv ~/perf_bin_month.csv
   python -m qt.perf show                        저장된 일별 원자료
+  python -m qt.perf orders --account bin --from 20261210 [--symbol TQQQ]   키움 주문내역 원본 행 확인 (진단용)
 자동 기록: bash ~/stock_quant/qt/setup_perf.sh (한국시간 화~토 06:20) / 해제: bash ~/stock_quant/qt/stop_perf.sh
 
 저장 위치: ~/stock_quant/qt_state/perf.sqlite3 (계좌 구분 열 account, 주문 저널과 별도 파일)
-  snapshots     하루 1행: 평가금액, 매입금액, 평가이익(USD/원), 주문가능 USD, 그날 실현손익, 원본 잔고 JSON
-  trades_daily  키움 주문내역으로 다시 계산한 일별 매수금액/매도금액/실현손익 (기록할 때마다 기준일부터 전체 갱신)
+  snapshots     하루 1행: 평가금액, 매입금액, 평가이익(USD/원), 주문가능 USD, 그날 실현손익,
+                원본 잔고 JSON, 그 시점 주문내역의 주문별 누적 체결수량/단가(raw_orders)
+  trades_daily  기록일별 매수금액/매도금액/실현손익 (직전 기록 이후 새로 체결된 수량 기준)
 
 계산 기준 (USD, 해외주식)
 - 평가금액   = 키움 잔고 행 evlt_amt 합, 매입금액 = frgn_stk_book_amt 합, 평가이익 = pl_amt 합 (키움 기준)
-- 실현손익   = (매도 체결단가 - 그 시점 이동평균 단가) x 매도수량, 주간 리포트(qt.weekly_report)와 같은 방식.
-               기준 보유분 = 계좌별 첫 기록일의 키움 잔고(보유수량 poss_qty, 평균단가 frgn_stk_book_uv)를 자동으로 사용,
-               그 다음 날부터의 키움 체결로 이어서 계산한다(설정 weekly.base_positions 는 쓰지 않음). 수수료/세금 미반영.
-               다시 계산한 수량이 현재 키움 잔고와 다르면(잔고 행이 없으면 0주) 그 종목에 경고.
-               경계는 날짜가 아니라 기준 잔고를 조회한 실제 시각: 키움 주문내역의 ord_dt/ord_time 은 한국 날짜·시각이라
-               (정규장 자정 KST 이후 주문은 다음 한국 날짜) 시각으로 바꿔 기준 시각 이후 주문만 쓰고, 뉴욕 거래일로 묶는다.
-               주문내역은 기준 시각의 한국 날짜 하루 전 ~ 지금 한국 날짜까지 조회한다.
+- 실현손익   = (매도 체결단가 - 그 시점 이동평균 단가) x 매도수량. 수수료/세금 미반영.
+               출발점 = 직전 기록의 키움 잔고(보유수량 poss_qty, 평균단가 frgn_stk_book_uv), 매 기록마다 키움 잔고로 다시 맞춘다.
+               체결 = 주문별 누적 체결수량(cntr_qty)이 직전 기록 때보다 늘어난 만큼만 (부분체결은 늘어난 수량, 단가는 누적 체결금액 차이).
+               주문 날짜·시각(한국/뉴욕 날짜)을 해석하지 않으므로 날짜 경계나 '직전 기록 전에 내고 뒤에 체결된 주문'에 영향받지 않는다.
+               직전 잔고 + 새 체결로 계산한 수량이 지금 키움 잔고와 다르면(잔고 행이 없으면 0주) 그 종목에 경고.
+               주문내역 조회 기간 = 기준일 3일 전(한국 날짜)부터 지금 한국 날짜까지.
 - 기간 손익  = 기간 실현손익 + (기간 말 평가이익 - 직전 기록일 평가이익). 입출금·신규 매수 원금은 손익에 들어가지 않는다.
 - 일 수익률  = 그날 손익 / (직전 기록일 평가금액 + 그날까지의 매수금액)
 - 기간 수익률 = 일 수익률을 이어 곱한 시간가중수익률 (입출금/매수 규모 변화의 영향을 줄임)
@@ -50,7 +51,7 @@ CREATE TABLE IF NOT EXISTS snapshots (
   eval_usd TEXT, book_usd TEXT, unrealized_usd TEXT,
   eval_krw TEXT, book_krw TEXT, unrealized_krw TEXT, fx_krw_per_usd TEXT,
   cash_usd TEXT, realized_usd TEXT, n_holdings INTEGER,
-  warnings TEXT, raw_balance TEXT, raw_cash TEXT,
+  warnings TEXT, raw_balance TEXT, raw_cash TEXT, raw_orders TEXT,
   PRIMARY KEY (account, day));
 CREATE TABLE IF NOT EXISTS trades_daily (
   account TEXT NOT NULL, day TEXT NOT NULL,
@@ -67,6 +68,9 @@ def connect(path=DB):
     con = sqlite3.connect(str(p))
     con.row_factory = sqlite3.Row
     con.executescript(SCHEMA)
+    cols = {r[1] for r in con.execute("PRAGMA table_info(snapshots)")}
+    if "raw_orders" not in cols:                                   # 예전 파일에 열 추가 (기존 행은 NULL)
+        con.execute("ALTER TABLE snapshots ADD COLUMN raw_orders TEXT")
     return con
 
 
@@ -85,18 +89,19 @@ def _d(v):
 
 def save_snapshot(con, snap):
     cols = ["account", "day", "recorded_utc", "profile", "eval_usd", "book_usd", "unrealized_usd", "eval_krw", "book_krw",
-            "unrealized_krw", "fx_krw_per_usd", "cash_usd", "realized_usd", "n_holdings", "warnings", "raw_balance", "raw_cash"]
+            "unrealized_krw", "fx_krw_per_usd", "cash_usd", "realized_usd", "n_holdings", "warnings", "raw_balance", "raw_cash",
+            "raw_orders"]
     vals = [snap.get(c) if c in ("n_holdings",) else _s(snap.get(c)) for c in cols]
     with con:
         con.execute(f"INSERT OR REPLACE INTO snapshots ({','.join(cols)}) VALUES ({','.join('?' * len(cols))})", vals)
 
 
-def save_trades(con, account, days, since=None):
-    """기준일(since) 이후의 일별 체결 집계를 통째로 바꾼다 (다시 계산한 값이 항상 최신)."""
+def save_trades(con, account, days, after=None, upto=None):
+    """(after, upto] 구간의 일별 체결 집계를 지우고 days 로 바꾼다."""
     now = datetime.now(timezone.utc).isoformat()
     with con:
-        if since:
-            con.execute("DELETE FROM trades_daily WHERE account=? AND day>=?", (account, since))
+        if upto:
+            con.execute("DELETE FROM trades_daily WHERE account=? AND day>? AND day<=?", (account, after or "", upto))
         for day, t in days.items():
             con.execute("INSERT OR REPLACE INTO trades_daily VALUES (?,?,?,?,?,?,?,?,?)",
                         (account, day, _s(t["buy"]), _s(t["sell"]), _s(t["cost"]), _s(t["pnl"]), t["nb"], t["ns"], now))
@@ -224,76 +229,61 @@ def balance_qty(rows):
             if isinstance(r, dict) and str(r.get("stk_cd", "")).strip()}
 
 
-def baseline_of(con, account, day):
-    """기준 보유분 = 이 계좌의 첫 기록일(day 보다 앞선 가장 이른 기록)의 키움 잔고. 없으면 None (이번 기록이 기준일)."""
-    r = con.execute("SELECT day, raw_balance, recorded_utc FROM snapshots WHERE account=? AND day<? ORDER BY day LIMIT 1",
-                    (account, day)).fetchone()
-    if r is None:
-        return None
-    try:
-        rows = json.loads(r["raw_balance"] or "[]")
-    except ValueError:
-        rows = []
-    return r["day"], rows, _parse_utc(r["recorded_utc"])
-
-
-def _parse_utc(s):
-    try:
-        t = datetime.fromisoformat(str(s))
-        return t if t.tzinfo else t.replace(tzinfo=timezone.utc)
-    except (TypeError, ValueError):
-        return None
+def prev_snapshot(con, account, day):
+    """day 보다 앞선 가장 최근 기록 (dict) 또는 None (이번 기록이 기준일)."""
+    r = con.execute("SELECT * FROM snapshots WHERE account=? AND day<? ORDER BY day DESC LIMIT 1", (account, day)).fetchone()
+    return dict(r) if r else None
 
 
 KST = timezone(timedelta(hours=9))
 
 
-def fill_time(ord_dt, ord_time):
-    """키움 주문내역의 주문 시각 -> UTC datetime. ord_dt/ord_time 은 한국 날짜·시각이다
-    (정규장 23:30~06:00 KST 의 자정 이후 주문은 다음 한국 날짜로 찍힘, qt/core/sweep.py 참고). 읽을 수 없으면 None."""
-    d = str(ord_dt or "").strip()
-    t = str(ord_time or "").strip().replace(":", "")
-    if len(d) != 8 or not d.isdigit() or len(t) < 4 or not t[:6].isdigit():
-        return None
-    t = (t + "00")[:6]
-    try:
-        return datetime(int(d[:4]), int(d[4:6]), int(d[6:]), int(t[:2]), int(t[2:4]), int(t[4:6]), tzinfo=KST).astimezone(timezone.utc)
-    except ValueError:
-        return None
+def _key(r):
+    return "|".join((str(r.get("ord_dt", "")).strip(), str(r.get("ord_no", "")).strip(), str(r.get("stk_cd", "")).strip().upper()))
 
 
-def session_day(ts):
-    """주문 시각(UTC) -> 그 주문이 속한 뉴욕 거래일 'YYYYMMDD'. 뉴욕 20:00 이후(키움 주간거래 등)는 다음 날,
-    토·일이면 월요일. 휴장일은 구분하지 않는다(휴장일엔 체결이 없음)."""
-    ny = ts.astimezone(NY)
-    d = ny.date() + timedelta(days=1 if ny.hour >= 20 else 0)
-    while d.weekday() >= 5:
-        d += timedelta(days=1)
-    return d.strftime("%Y%m%d")
-
-
-def fills_from_history(hist, auto_nos=()):
-    """키움 주문내역 -> 체결 목록. 각 체결에 주문 시각 ts(UTC)와 뉴욕 거래일 day 를 붙인다.
-    (주문번호+한국 주문일로 중복 제거, 체결 0 제외, 시각을 못 읽은 행은 bad 로 따로 돌려준다)"""
-    out, bad, seen = [], [], set()
+def order_state(hist):
+    """키움 주문내역 -> {주문키: [체결수량, 체결평균단가]} (그 시점까지의 누적 체결). 주문키 = 주문일|주문번호|종목."""
+    out = {}
     for r in hist:
-        kday, no = str(r.get("ord_dt", "")).strip(), str(r.get("ord_no", "")).strip()
+        if not isinstance(r, dict) or not str(r.get("ord_no", "")).strip():
+            continue
+        out[_key(r)] = [int(_d(r.get("cntr_qty")) or 0), str(_d(r.get("cntr_uv")) or Z)]
+    return out
+
+
+def new_fills(hist, prev_seen, auto_nos=()):
+    """직전 기록 이후 새로 체결된 수량만 체결로 만든다 (주문 시각·날짜 해석에 기대지 않음).
+    직전 기록 때 이미 체결돼 있던 수량은 직전 잔고에 반영돼 있으므로 뺀다. 부분체결이 이어진 주문은 늘어난 수량만,
+    단가는 누적 체결금액의 차이로 계산. (fills, 경고)"""
+    out, warns, seen = [], [], set()
+    for r in hist:
+        if not isinstance(r, dict):
+            continue
+        k = _key(r)
         side = {"매수": "BUY", "매도": "SELL"}.get(str(r.get("slby_tp_nm", "")).strip())
-        q, px = int(_d(r.get("cntr_qty")) or 0), _d(r.get("cntr_uv")) or Z
-        if (kday, no) in seen or side is None or q <= 0 or px <= 0:
+        if k in seen or side is None or not str(r.get("ord_no", "")).strip():
             continue
-        seen.add((kday, no))
-        ts = fill_time(kday, r.get("ord_time"))
-        f = {"kst_day": kday, "side": side, "qty": q, "price": px, "ts": ts,
-             "symbol": str(r.get("stk_cd", "")).strip().upper(), "name": str(r.get("stk_nm", "")).strip(),
-             "cur": str(r.get("crnc_code", "") or "USD").strip() or "USD", "how": "자동" if no in auto_nos else "수동", "no": no}
-        if ts is None:
-            bad.append(f)
+        seen.add(k)
+        q, uv = int(_d(r.get("cntr_qty")) or 0), _d(r.get("cntr_uv")) or Z
+        q0, uv0 = prev_seen.get(k, [0, "0"])
+        q0, uv0 = int(q0), _d(uv0) or Z
+        dq = q - q0
+        if dq < 0:
+            warns.append(f"{k}: 체결수량이 직전 기록보다 줄어듦({q0}->{q}) - 무시")
             continue
-        f["day"], f["t"] = session_day(ts), ts.isoformat()
-        out.append(f)
-    out.sort(key=lambda f: f["ts"])
-    return out, bad
+        if dq == 0 or uv <= 0:
+            continue
+        px = (q * uv - q0 * uv0) / dq if q0 else uv
+        if px <= 0:
+            px = uv
+        no = str(r.get("ord_no", "")).strip()
+        out.append({"side": side, "qty": dq, "price": px, "symbol": str(r.get("stk_cd", "")).strip().upper(),
+                    "name": str(r.get("stk_nm", "")).strip(), "cur": str(r.get("crnc_code", "") or "USD").strip() or "USD",
+                    "how": "자동" if no in auto_nos else "수동", "no": no, "partial_from": q0,
+                    "t": f"{str(r.get('ord_dt', '')).strip()} {str(r.get('ord_time', '')).strip()} {no}"})
+    out.sort(key=lambda f: f["t"])
+    return out, warns
 
 
 def record_day(now_ny, sessions=None):
@@ -312,10 +302,6 @@ def record_day(now_ny, sessions=None):
     if d.weekday() < 5:                                         # 달력이 없으면 평일 16:00 기준 (휴일은 구분 못 함)
         return d.strftime("%Y%m%d") if now_ny.hour >= 16 else None
     return (d - timedelta(days=d.weekday() - 4)).strftime("%Y%m%d")
-
-
-class _NoHistory(Exception):
-    pass
 
 
 def auto_order_nos(db):
@@ -346,10 +332,12 @@ def resolve_day(now_ny=None):
     return day
 
 
-def collect(config_path, account, now_ny=None, io=None, day=None, baseline=None):
-    """한 계좌의 오늘 기록과 일별 체결 집계를 만든다 (조회만). io 는 테스트용 주입.
-    baseline = (기준일, 그날 키움 잔고 행) - 첫 기록일의 잔고를 기준 보유분으로 쓰고 그 다음 날부터의 체결로 실현손익을 계산.
-    baseline 이 None 이면 이번 기록이 기준일이라 주문내역을 조회하지 않고 실현손익도 계산하지 않는다(trades=None)."""
+def collect(config_path, account, now_ny=None, io=None, day=None, prev=None):
+    """한 계좌의 기록을 만든다 (조회만). io 는 테스트용 주입. prev = 직전 기록(prev_snapshot) 또는 None.
+    - 매 기록마다 잔고와 함께 주문내역(누적 체결수량)을 저장한다.
+    - 실현손익 = 직전 기록의 키움 잔고(수량·평균단가)에서 출발해, 직전 기록 이후 '새로 늘어난 체결수량'만 이동평균으로 계산.
+      주문 날짜·시각을 해석하지 않으므로 한국/뉴욕 날짜 경계, 직전 기록 전에 내고 뒤에 체결된 주문, 부분체결에 영향받지 않는다.
+    - prev 가 None 이면 기준일: 실현손익 없음(trades=None)."""
     from . import weekly_report as wr
     cfg = json.loads(Path(config_path).expanduser().read_text())
     gl = cfg.get("global", {})
@@ -362,20 +350,17 @@ def collect(config_path, account, now_ny=None, io=None, day=None, baseline=None)
     bal_rows = [r for r in io._cli("accounts", "balance").get("result_list", []) if isinstance(r, dict)]
     cash_rows = [r for r in io._cli("accounts", "cash").get("result_list", []) if isinstance(r, dict)]
     tot, warns = summarize_balance(bal_rows, cash_rows)
-    trades, realized, since = None, None, None
-    if baseline is None:
-        warns.append("첫 기록일(기준일): 지금 키움 잔고를 기준 보유분으로 저장, 실현손익은 다음 기록일부터 계산")
-    else:
-        since = baseline[0]
+    prev_orders = None
+    if prev is not None and prev.get("raw_orders"):
+        try:
+            prev_orders = json.loads(prev["raw_orders"])
+        except ValueError:
+            prev_orders = None
+    # 조회 기간(한국 날짜): 직전 기록과 같은 시작일 ~ 지금 한국 날짜. 기준일은 3일 전부터(그 전 주문은 이미 끝난 주문).
+    q_end = now_utc.astimezone(KST).strftime("%Y%m%d")
+    q_start = (prev_orders or {}).get("q_start") or (now_utc.astimezone(KST).date() - timedelta(days=3)).strftime("%Y%m%d")
+    trades, realized, raw_orders = None, None, None
     try:
-        if since is None:
-            raise _NoHistory()
-        base_ts = baseline[2] if len(baseline) > 2 else None
-        if base_ts is None:
-            raise RuntimeError("기준일 기록 시각을 읽을 수 없음")
-        # 조회 기간은 한국 날짜: 기준 기록 시각의 한국 날짜 하루 전 ~ 지금 한국 날짜 (자정 KST 이후 정규장 주문 포함)
-        q_start = (base_ts.astimezone(KST).date() - timedelta(days=1)).strftime("%Y%m%d")
-        q_end = now_utc.astimezone(KST).strftime("%Y%m%d")
         try:
             hist = wr.account_orders(io, q_start, q_end)
         except Exception as exc:
@@ -383,27 +368,28 @@ def collect(config_path, account, now_ny=None, io=None, day=None, baseline=None)
             if not is_confirmed_empty_history(exc):
                 raise
             hist = []                                            # 기간 안에 주문이 하나도 없음
-        db = gl.get("journal_path")
-        auto = auto_order_nos(db) if db else set()
-        fills, bad = fills_from_history(hist, auto)
-        # 기준 잔고를 조회한 시각 이후에 낸 주문만 (그 전 주문은 장 마감 뒤 기준 잔고에 이미 반영됨).
-        # 뉴욕 날짜가 아니라 실제 시각으로 자른다: 기준일 정규장의 자정(KST) 이후 체결이 다음 날로 중복 계산되지 않게.
-        fills = [f for f in fills if base_ts < f["ts"] <= now_utc and f["day"] <= day]
-        if bad:
-            warns.append(f"주문 시각을 읽지 못한 체결 {len(bad)}건 제외: "
-                         + ", ".join(f"{f['symbol']} {f['kst_day']} {f['no']}" for f in bad[:5]))
-        trades, tw = trades_by_day(fills, positions_from_balance(baseline[1]), balance_qty(bal_rows))
-        warns += tw
-        realized = trades.get(day, {}).get("pnl", Z)
-    except _NoHistory:
-        pass
+        raw_orders = json.dumps({"q_start": q_start, "q_end": q_end, "seen": order_state(hist)}, ensure_ascii=False)
+        if prev is None:
+            warns.append("첫 기록일(기준일): 지금 키움 잔고와 주문 체결 상태를 기준으로 저장, 실현손익은 다음 기록일부터 계산")
+        elif prev_orders is None:
+            warns.append(f"직전 기록({prev['day']})에 주문 체결 상태가 없어(예전 방식 기록 또는 그때 주문내역 조회 실패) 실현손익을 계산할 수 없음 - "
+                         f"이번 기록이 다음 기록의 기준이 됩니다")
+        else:
+            db = gl.get("journal_path")
+            fills, fw = new_fills(hist, prev_orders.get("seen", {}), auto_order_nos(db) if db else set())
+            warns += fw
+            fills = [dict(f, day=day) for f in fills]           # 직전 기록 이후 체결은 이번 기록일 손익
+            prev_rows = json.loads(prev.get("raw_balance") or "[]")
+            trades, tw = trades_by_day(fills, positions_from_balance(prev_rows), balance_qty(bal_rows))
+            warns += tw
+            trades = trades or {day: {"buy": Z, "sell": Z, "cost": Z, "pnl": Z, "nb": 0, "ns": 0}}
+            realized = trades[day]["pnl"]
     except Exception as exc:
         warns.append(f"키움 주문내역 조회 실패({type(exc).__name__}: {exc}) - 실현손익 미기록")
     snap = dict(tot, account=account, day=day, profile=profile, realized_usd=realized,
-                recorded_utc=now_utc.isoformat(),
-                warnings="\n".join(warns) or None,
+                recorded_utc=now_utc.isoformat(), warnings="\n".join(warns) or None, raw_orders=raw_orders,
                 raw_balance=json.dumps(bal_rows, ensure_ascii=False), raw_cash=json.dumps(cash_rows, ensure_ascii=False))
-    return snap, trades, since
+    return snap, trades
 
 
 def cmd_record(a):
@@ -416,7 +402,8 @@ def cmd_record(a):
         try:
             day = a.day.replace("-", "") if a.day else None
             day = day or resolve_day()
-            snap, trades, since = collect(path, acct, day=day, baseline=baseline_of(con, acct, day))
+            prev = prev_snapshot(con, acct, day)
+            snap, trades = collect(path, acct, day=day, prev=prev)
             exists = con.execute("SELECT 1 FROM snapshots WHERE account=? AND day=?", (acct, snap["day"])).fetchone()
             if exists and not a.overwrite:
                 print(f"[{acct}] {snap['day']} 이미 기록됨 - 건너뜀 (--overwrite 로 덮어쓰기)")
@@ -424,8 +411,8 @@ def cmd_record(a):
                 save_snapshot(con, snap)
                 print(f"[{acct}] {snap['day']} 기록: 평가금액 {money(snap['eval_usd'])} / 매입금액 {money(snap['book_usd'])} / "
                       f"평가이익 {sgn(snap['unrealized_usd'])} / 실현손익 {sgn(snap['realized_usd'])} / 보유 {snap['n_holdings']}종목")
-            if trades is not None:
-                save_trades(con, acct, trades, since)
+            if trades is not None and (not exists or a.overwrite):
+                save_trades(con, acct, trades, after=prev["day"], upto=day)
             for w in (snap["warnings"] or "").splitlines():
                 print(f"[{acct}] ⚠ {w}")
         except Exception as exc:
@@ -622,10 +609,35 @@ def cmd_show(a):
     return 0
 
 
+def cmd_orders(a):
+    """키움 주문내역 원본 행 (읽기 전용, 진단용). 주문일/시각이 한국 기준인지, 체결수량이 어떻게 찍히는지 확인."""
+    from . import weekly_report as wr
+    from .core.broker import KiwoomIO, is_confirmed_empty_history
+    rc = 0
+    end = a.end.replace("-", "") if a.end else datetime.now(KST).strftime("%Y%m%d")
+    for acct, path in targets(a):
+        gl = json.loads(Path(path).expanduser().read_text()).get("global", {})
+        try:
+            hist = wr.account_orders(KiwoomIO(gl.get("profile", "quant_bin")), a.start.replace("-", ""), end)
+        except Exception as exc:
+            if not is_confirmed_empty_history(exc):
+                print(f"[{acct}] 조회 실패: {type(exc).__name__}: {exc}"); rc = 1; continue
+            hist = []
+        rows = [r for r in hist if not a.symbol or str(r.get("stk_cd", "")).strip().upper() == a.symbol.upper()]
+        print(f"=== [{acct}] 키움 주문내역 {a.start}~{end} (한국 날짜로 조회) {len(rows)}건 ===")
+        print("  주문일    주문시각  종목    구분  주문수량 체결수량 미체결 체결단가    주문번호   상태")
+        for r in sorted(rows, key=lambda r: (str(r.get("ord_dt", "")), str(r.get("ord_time", "")))):
+            g = lambda k: str(r.get(k, "")).strip()
+            print(f"  {g('ord_dt'):<9} {g('ord_time'):<9} {g('stk_cd'):<7} {g('slby_tp_nm'):<4} {int(_d(g('ord_qty')) or 0):>7} "
+                  f"{int(_d(g('cntr_qty')) or 0):>8} {int(_d(g('ord_remnq')) or 0):>6} {g('cntr_uv'):>10}  {g('ord_no'):<10} "
+                  f"{g('ord_stat_nm') or g('trde_tp')}")
+    return rc
+
+
 def main(argv=None):
     ap = argparse.ArgumentParser(prog="python -m qt.perf", description="계좌별 성과 기록/리포트 (읽기 전용, 주문 없음)")
     sub = ap.add_subparsers(dest="cmd", required=True)
-    for name in ("record", "report", "show"):
+    for name in ("record", "report", "show", "orders"):
         p = sub.add_parser(name)
         p.add_argument("--account", default="all", choices=["all", *ACCOUNTS])
         p.add_argument("--config", help="설정 파일 직접 지정 (계좌 이름은 --account, 없으면 파일 이름)")
@@ -641,8 +653,12 @@ def main(argv=None):
             p.add_argument("--csv", help="CSV 로도 저장")
         if name == "show":
             p.add_argument("--last", type=int)
+        if name == "orders":
+            p.add_argument("--from", dest="start", required=True, help="시작일 YYYYMMDD (한국 날짜)")
+            p.add_argument("--to", dest="end", help="종료일 (기본: 오늘 한국 날짜)")
+            p.add_argument("--symbol")
     a = ap.parse_args(argv)
-    return {"record": cmd_record, "report": cmd_report, "show": cmd_show}[a.cmd](a)
+    return {"record": cmd_record, "report": cmd_report, "show": cmd_show, "orders": cmd_orders}[a.cmd](a)
 
 
 if __name__ == "__main__":

@@ -1,5 +1,6 @@
 """계좌별 성과 기록/리포트 테스트 (네트워크·실계좌 없음)."""
 import json
+import sqlite3
 import tempfile
 import unittest
 from datetime import datetime
@@ -16,8 +17,10 @@ def bal(sym, qty, ev, bk, pl, ev_krw="0", bk_krw="0"):
             "evlt_amt_krw": ev_krw, "frgn_stk_book_amt_krw": bk_krw, "exch_rate": "1400", "crnc_code": "USD"}
 
 
-def order(day, no, side, qty, px, t="230000", sym="QLD"):
+def order(day, no, side, qty, px, t="230000", sym="QLD", ord_qty=None):
+    """키움 주문내역 행. qty = 누적 체결수량(cntr_qty), ord_qty = 주문수량(기본 qty)."""
     return {"ord_dt": day, "ord_no": no, "slby_tp_nm": side, "cntr_qty": str(qty), "cntr_uv": px,
+            "ord_qty": str(qty if ord_qty is None else ord_qty),
             "stk_cd": sym, "stk_nm": sym, "crnc_code": "USD", "ord_time": t}
 
 
@@ -117,31 +120,33 @@ def bal_uv(sym, qty, uv, now):
     return dict(bal(sym, qty, str(q * now), str(q * uv), str(q * (now - uv))), frgn_stk_book_uv=str(uv))
 
 
-class FillTime(unittest.TestCase):
-    def test_kst_order_time_to_ny_session_day(self):
-        # 정규장 자정(KST) 이후 주문: 한국 12/11 01:00 = 뉴욕 12/10 11:00 -> 12/10 거래일
-        ts = perf.fill_time("20261211", "01:00:00")
-        self.assertEqual(ts.astimezone(NY).strftime("%m-%d %H:%M"), "12-10 11:00")
-        self.assertEqual(perf.session_day(ts), "20261210")
-        self.assertEqual(perf.session_day(perf.fill_time("20261210", "233500")), "20261210")   # 자정 전 = 같은 날
-        self.assertEqual(perf.session_day(perf.fill_time("20261211", "10:30:00")), "20261211")  # 주간거래(뉴욕 20시 이후) -> 다음 날
-        self.assertEqual(perf.session_day(perf.fill_time("20261212", "10:30:00")), "20261214")  # 금 20시 이후 -> 월
-        self.assertIsNone(perf.fill_time("20261211", ""))
+class NewFills(unittest.TestCase):
+    def test_only_increase_since_previous_record(self):
+        prev = perf.order_state([order("20261211", "1", "매수", 0, "0", ord_qty=5),          # 기준 때 미체결
+                                 order("20261211", "2", "매수", 2, "10", ord_qty=5),         # 기준 때 2주 부분체결
+                                 order("20261210", "3", "매도", 4, "20")])                    # 기준 때 이미 전량 체결
+        hist = [order("20261211", "1", "매수", 5, "100", ord_qty=5),                         # 기준 뒤 체결 -> 5주
+                order("20261211", "2", "매수", 5, "11.2", ord_qty=5),                        # 3주 추가, 단가 (56-20)/3 = 12
+                order("20261210", "3", "매도", 4, "20"),                                     # 이미 반영 -> 제외
+                order("20261212", "4", "매도", 1, "30", t="01:00:00")]                        # 기준 뒤 새 주문 (날짜 무관)
+        f, w = perf.new_fills(hist, prev)
+        self.assertEqual(w, [])
+        self.assertEqual(sorted((x["no"], x["qty"], x["price"]) for x in f),
+                         [("1", 5, D("100")), ("2", 3, D("12")), ("4", 1, D("30"))])
 
-    def test_fills_from_history_dedupe_and_bad_time(self):
-        hist = [order("20261211", "1", "매도", 1, "10", t="01:00:00"), order("20261211", "1", "매도", 1, "10", t="01:00:00"),
-                order("20261211", "2", "매수", 0, "10"), order("20261211", "3", "매수", 1, "10", t="")]
-        fills, bad = perf.fills_from_history(hist)
-        self.assertEqual([(f["no"], f["day"]) for f in fills], [("1", "20261210")])
-        self.assertEqual([f["no"] for f in bad], ["3"])
-
-
-def fl(sym, side, qty, px, day="20261211", t="01:00:00", no="1"):
-    f, _ = perf.fills_from_history([order(day, no, side, qty, px, t=t, sym=sym)])
-    return f[0]
+    def test_same_order_no_other_day_or_symbol_is_different(self):
+        prev = perf.order_state([order("20261210", "1", "매수", 1, "10")])
+        f, _ = perf.new_fills([order("20261210", "1", "매수", 1, "10"), order("20261211", "1", "매수", 1, "10"),
+                               order("20261210", "1", "매수", 1, "10", sym="TQQQ")], prev)
+        self.assertEqual(len(f), 2)
 
 
-class Baseline(unittest.TestCase):
+def fl(sym, side, qty, px, no="1"):
+    f, _ = perf.new_fills([order("20261211", no, side, qty, px, sym=sym)], {})
+    return dict(f[0], day="20261211")
+
+
+class Positions(unittest.TestCase):
     def test_positions_from_balance(self):
         rows = [bal_uv("QLD", 111, "100", "110"), bal("TSLL", 0, "0", "0", "0"),
                 dict(bal("SPCX", 4, "400", "360", "40")),                                 # 단가 없음 -> 매입금액/수량
@@ -155,14 +160,11 @@ class Baseline(unittest.TestCase):
         _, w = perf.trades_by_day([fl("GOOGL", "매도", 2, "120")], {"GOOGL": {"shares": 3, "avg_cost": D("100")}}, {})
         self.assertEqual(len(w), 1)
         self.assertIn("수량 불일치 - 계산 1주 / 키움 잔고 0주 (차이 +1주)", w[0])
-        self.assertNotIn("?", w[0])
 
     def test_oversold_part_excluded_and_clear_wording_when_equal(self):
         t, w = perf.trades_by_day([fl("NFLX", "매도", 3, "120")], {"NFLX": {"shares": 1, "avg_cost": D("100")}}, {})
-        self.assertEqual((t["20261210"]["pnl"], t["20261210"]["sell"]), (D("20"), D("360")))
-        self.assertEqual(len(w), 1)
+        self.assertEqual((t["20261211"]["pnl"], t["20261211"]["sell"]), (D("20"), D("360")))
         self.assertIn("수량은 키움과 같음(0주)", w[0])
-        self.assertIn("2주 더 매도된 체결", w[0])
         self.assertNotIn("불일치", w[0])
 
     def test_symbol_without_fills_still_checked(self):
@@ -177,9 +179,9 @@ class RecordFlow(unittest.TestCase):
         t = Path(self.tmp.name)
         self.cfg = t / "cfg.json"
         self.cfg.write_text(json.dumps({"global": {"profile": "quant_x", "journal_path": str(t / "none.sqlite3")},
-                                        "weekly": {"base_date": "20200101", "base_positions": {"QLD": {"shares": 999}}},
-                                        "strategies": {}}))
-        self.con = perf.connect(str(t / "perf.sqlite3"))
+                                        "weekly": {"base_positions": {"QLD": {"shares": 999}}}, "strategies": {}}))
+        self.db = str(t / "perf.sqlite3")
+        self.con = perf.connect(self.db)
         self.cash = [{"crnc_code": "USD", "fc_ord_alowa": "10"}]
 
     def tearDown(self):
@@ -188,43 +190,62 @@ class RecordFlow(unittest.TestCase):
 
     def record(self, day, balance, hist, now_ny):
         io = FakeIO(balance, self.cash, hist)
-        s, trades, since = perf.collect(str(self.cfg), "x", io=io, day=day, now_ny=now_ny,
-                                        baseline=perf.baseline_of(self.con, "x", day))
+        prev = perf.prev_snapshot(self.con, "x", day)
+        s, trades = perf.collect(str(self.cfg), "x", io=io, day=day, now_ny=now_ny, prev=prev)
         perf.save_snapshot(self.con, s)
         if trades is not None:
-            perf.save_trades(self.con, "x", trades, since)
+            perf.save_trades(self.con, "x", trades, after=prev["day"], upto=day)
         return s, trades, io
 
-    def test_kst_midnight_fills_of_baseline_day_not_double_counted(self):
-        """실제 상황 재현: 12/10 정규장 자정(KST) 이후 매도(ord_dt=20261211)가 기준 잔고(한국 12/11 저녁 조회)에 이미
-        반영돼 있으므로 다음 기록에서 다시 빼면 안 된다. 12/11 정규장 자정 이후 체결(ord_dt=20261212)은 포함해야 한다."""
-        hist = [order("20261210", "7", "매수", 1, "100", t="23:45:00"),                  # 12/10 정규장 (기준 이전)
-                order("20261211", "8", "매도", 2, "300", t="01:10:00", sym="GOOGL"),     # 12/10 정규장 자정 이후 (기준 이전)
-                order("20261211", "9", "매도", 5, "50", t="05:50:00", sym="SPCX")]       # 12/10 장 마감 직전 (기준 이전)
-        base_now = datetime(2026, 12, 11, 5, 13, tzinfo=NY)                              # 한국 12/11 19:13 = 기준 조회 시각
-        s, trades, io = self.record("20261210", [bal_uv("QLD", 111, "100", "110"), bal_uv("TSLL", 408, "10", "11"),
-                                                 bal_uv("SPCX", 1, "40", "50")], hist, base_now)
+    def test_order_placed_before_baseline_filled_after_is_counted(self):
+        """지난 시험 상황 재현: 기준 기록(한국 12/11 19:34) 전에 낸 주문이 그날 밤 정규장에서 체결 -> 포함.
+        기준 전에 이미 체결된 주문(자정 이후 한국 날짜로 찍힌 12/10 정규장 매도 포함) -> 제외."""
+        before = [order("20261211", "8", "매도", 2, "300", t="01:10:00", sym="GOOGL"),      # 12/10 정규장, 이미 체결
+                  order("20261211", "11", "매수", 0, "0", t="18:30:00", sym="TQQQ", ord_qty=7),  # 예약/프리장 주문, 미체결
+                  order("20261211", "12", "매수", 3, "50", t="19:00:00", ord_qty=9)]           # 부분체결 3/9
+        s, trades, io = self.record("20261210", [bal_uv("QLD", 111, "100", "110"), bal_uv("TQQQ", 205, "40", "41")],
+                                    before, datetime(2026, 12, 11, 5, 34, tzinfo=NY))
         self.assertIsNone(trades)
         self.assertIsNone(s["realized_usd"])
         self.assertIn("첫 기록일", s["warnings"])
-        self.assertEqual(io.calls, [("accounts", "balance"), ("accounts", "cash")])    # 기준일은 주문내역 조회 안 함
+        self.assertIn("20261211|11|TQQQ", json.loads(s["raw_orders"])["seen"])
+        self.assertTrue(all(c[0] == "accounts" and c[1] in ("balance", "cash") for c in io.calls))
         self.assertFalse((Path(self.tmp.name) / "none.sqlite3").exists())                # 주문 저널을 만들지 않음
-        hist += [order("20261211", "1", "매도", 11, "120", t="23:40:00"),                 # 12/11 정규장 자정 전: QLD +220
-                 order("20261212", "2", "매수", 8, "12", t="00:15:00", sym="TSLL"),       # 12/11 정규장 자정 이후 (예전엔 누락)
-                 order("20261212", "3", "매도", 1, "15", t="05:55:00", sym="TSLL")]       # (15 - 10.04) x 1
-        s, trades, _ = self.record("20261211", [bal_uv("QLD", 100, "100", "111"), bal_uv("TSLL", 415, "10.04", "11"),
-                                                bal_uv("SPCX", 1, "40", "50")], hist, datetime(2026, 12, 11, 16, 40, tzinfo=NY))
-        tsll_avg = (D(408) * 10 + 8 * 12) / 416
-        self.assertEqual(set(trades), {"20261211"})
-        self.assertEqual(trades["20261211"]["buy"], D("96"))
-        self.assertEqual(s["realized_usd"], D("220") + (15 - tsll_avg))                  # 설정 base_positions(999주) 무시
-        self.assertIsNone(s["warnings"])                                                 # 수량 모두 일치, 초과 매도 없음
+        after = [order("20261211", "8", "매도", 2, "300", t="01:10:00", sym="GOOGL"),
+                 order("20261211", "11", "매수", 7, "42", t="18:30:00", sym="TQQQ", ord_qty=7),   # 기준 뒤 체결 7주
+                 order("20261211", "12", "매수", 9, "52", t="19:00:00", ord_qty=9),             # +6주 @ (468-150)/6 = 53
+                 order("20261212", "13", "매도", 11, "120", t="05:55:00")]
+        s, trades, _ = self.record("20261211", [bal_uv("QLD", 106, "100.5", "111"), bal_uv("TQQQ", 212, "40.07", "41")],
+                                   after, datetime(2026, 12, 11, 16, 40, tzinfo=NY))
+        qld_avg = (D(111) * 100 + 6 * D(53)) / 117
+        self.assertEqual(trades["20261211"]["buy"], D(7 * 42) + 6 * D(53))
+        self.assertEqual(s["realized_usd"], (120 - qld_avg) * 11)
+        self.assertIsNone(s["warnings"])                                                 # 수량 모두 일치
 
-    def test_overwrite_first_day_rebaselines(self):
-        self.record("20261210", [bal_uv("QLD", 1, "100", "110")], [], datetime(2026, 12, 10, 17, 0, tzinfo=NY))
-        self.assertIsNone(perf.baseline_of(self.con, "x", "20261210"))                   # 같은 날 덮어쓰면 다시 기준일
-        b = perf.baseline_of(self.con, "x", "20261211")
-        self.assertEqual((b[0], b[2]), ("20261210", datetime(2026, 12, 10, 22, 0, tzinfo=perf.timezone.utc)))
+    def test_next_day_starts_from_previous_kiwoom_balance(self):
+        self.record("20261210", [bal_uv("QLD", 10, "100", "100")], [], datetime(2026, 12, 10, 17, 0, tzinfo=NY))
+        self.record("20261211", [bal_uv("QLD", 10, "100", "100")], [], datetime(2026, 12, 11, 17, 0, tzinfo=NY))
+        # 12/14: 직전 기록(12/11) 잔고 10주 @100 에서 출발, 그 뒤 새 체결만 계산
+        s, trades, _ = self.record("20261214", [bal_uv("QLD", 5, "100", "100")],
+                                   [order("20261215", "1", "매도", 5, "110", t="01:00:00")], datetime(2026, 12, 14, 17, 0, tzinfo=NY))
+        self.assertEqual((s["realized_usd"], set(trades)), (D("50"), {"20261214"}))
+        rows = perf.daily_rows(*perf.load(self.con, "x"))
+        self.assertEqual(rows[2]["realized_usd"], D("50"))
+
+    def test_old_record_without_orders_warns(self):
+        perf.save_snapshot(self.con, {"account": "x", "day": "20261210", "recorded_utc": "2026-12-11T10:34:00+00:00",
+                                      "raw_balance": "[]"})
+        s, trades, _ = self.record("20261211", [], [], datetime(2026, 12, 11, 17, 0, tzinfo=NY))
+        self.assertIsNone(trades)
+        self.assertIn("예전 방식 기록", s["warnings"])
+
+    def test_old_db_file_gets_new_column(self):
+        con = sqlite3.connect(str(Path(self.tmp.name) / "old.sqlite3"))
+        con.executescript(perf.SCHEMA.replace(" raw_orders TEXT,", ""))
+        con.close()
+        c = perf.connect(str(Path(self.tmp.name) / "old.sqlite3"))
+        self.assertIn("raw_orders", {r[1] for r in c.execute("PRAGMA table_info(snapshots)")})
+        c.close()
 
 
 if __name__ == "__main__":
