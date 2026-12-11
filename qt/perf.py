@@ -19,6 +19,9 @@
                기준 보유분 = 계좌별 첫 기록일의 키움 잔고(보유수량 poss_qty, 평균단가 frgn_stk_book_uv)를 자동으로 사용,
                그 다음 날부터의 키움 체결로 이어서 계산한다(설정 weekly.base_positions 는 쓰지 않음). 수수료/세금 미반영.
                다시 계산한 수량이 현재 키움 잔고와 다르면(잔고 행이 없으면 0주) 그 종목에 경고.
+               경계는 날짜가 아니라 기준 잔고를 조회한 실제 시각: 키움 주문내역의 ord_dt/ord_time 은 한국 날짜·시각이라
+               (정규장 자정 KST 이후 주문은 다음 한국 날짜) 시각으로 바꿔 기준 시각 이후 주문만 쓰고, 뉴욕 거래일로 묶는다.
+               주문내역은 기준 시각의 한국 날짜 하루 전 ~ 지금 한국 날짜까지 조회한다.
 - 기간 손익  = 기간 실현손익 + (기간 말 평가이익 - 직전 기록일 평가이익). 입출금·신규 매수 원금은 손익에 들어가지 않는다.
 - 일 수익률  = 그날 손익 / (직전 기록일 평가금액 + 그날까지의 매수금액)
 - 기간 수익률 = 일 수익률을 이어 곱한 시간가중수익률 (입출금/매수 규모 변화의 영향을 줄임)
@@ -155,20 +158,37 @@ def replay_covered(fills, init_shares, init_avg):
     return fills, shares, over
 
 
+def qty_warning(sym, computed, broker, over):
+    """수량 점검 경고 문구 (없으면 None). 계산 수량 = 기준 보유분 + 기준 시각 이후 체결, 키움 잔고 행이 없으면 0주."""
+    if computed != broker:
+        msg = f"{sym}: 수량 불일치 - 계산 {computed}주 / 키움 잔고 {broker}주 (차이 {computed - broker:+d}주)"
+        if over:
+            msg += f", 기준 보유분보다 {over}주 더 매도된 체결 있음(그 수량은 실현손익에서 제외)"
+        return msg + " - 주문내역에 없는 입고·출고·분할 또는 조회 누락 가능, 이 종목 실현손익이 부정확할 수 있음"
+    if over:
+        return (f"{sym}: 수량은 키움과 같음({broker}주). 다만 기준 보유분보다 {over}주 더 매도된 체결이 있어 "
+                f"그 {over}주는 매입단가를 몰라 실현손익에서 제외함")
+    return None
+
+
 def trades_by_day(fills, base_positions=None, balance=None):
-    """키움 체결 목록 -> {뉴욕거래일: 매수/매도/실현손익} (종목별 이동평균). 경고 목록도 돌려준다."""
+    """키움 체결 목록 -> {뉴욕거래일: 매수/매도/실현손익} (종목별 이동평균). 경고 목록도 돌려준다.
+    balance 를 주면 체결이 없는 종목도 기준 보유분과 키움 잔고 수량을 비교한다."""
     base, out, warns = base_positions or {}, {}, []
-    for sym in sorted({f["symbol"] for f in fills}):
+    syms = {f["symbol"] for f in fills} | set(base) | (set(balance) if balance is not None else set())
+    for sym in sorted(syms):
         fs = sorted((f for f in fills if f["symbol"] == sym), key=lambda f: f["t"])
-        if fs[0]["cur"] != "USD":
+        if fs and fs[0]["cur"] != "USD":
             warns.append(f"{sym}: 통화 {fs[0]['cur']} - 실현손익 합계에서 제외")
             continue
         bp = base.get(sym, {})
         fs, shares, over = replay_covered(fs, int(bp.get("shares", 0)), _d(bp.get("avg_cost", 0)) or Z)
-        if over or (balance is not None and balance.get(sym, 0) != shares):   # 잔고 행이 없으면 전량 매도 = 0주
-            warns.append(f"{sym}: 기준 보유분 + 이후 체결로 계산한 수량({shares}주)이 키움 잔고({(balance or {}).get(sym, 0)}주)와 다름"
-                         + (f" (보유보다 {over}주 더 매도됨 - 그 수량은 실현손익에서 제외)" if over else "")
-                         + " - 주문내역에 없는 입고/출고/권리 변동이 있으면 이 종목 실현손익이 부정확할 수 있습니다")
+        if balance is not None and (fs or sym in base or balance.get(sym, 0)):
+            w = qty_warning(sym, shares, balance.get(sym, 0), over)      # 잔고 행이 없으면 전량 매도 = 0주
+            if w:
+                warns.append(w)
+        elif over:
+            warns.append(qty_warning(sym, shares, shares, over))
         for f in fs:
             d = out.setdefault(f["day"], {"buy": Z, "sell": Z, "cost": Z, "pnl": Z, "nb": 0, "ns": 0})
             amt = f["price"] * f["qty"]
@@ -206,7 +226,7 @@ def balance_qty(rows):
 
 def baseline_of(con, account, day):
     """기준 보유분 = 이 계좌의 첫 기록일(day 보다 앞선 가장 이른 기록)의 키움 잔고. 없으면 None (이번 기록이 기준일)."""
-    r = con.execute("SELECT day, raw_balance FROM snapshots WHERE account=? AND day<? ORDER BY day LIMIT 1",
+    r = con.execute("SELECT day, raw_balance, recorded_utc FROM snapshots WHERE account=? AND day<? ORDER BY day LIMIT 1",
                     (account, day)).fetchone()
     if r is None:
         return None
@@ -214,7 +234,66 @@ def baseline_of(con, account, day):
         rows = json.loads(r["raw_balance"] or "[]")
     except ValueError:
         rows = []
-    return r["day"], rows
+    return r["day"], rows, _parse_utc(r["recorded_utc"])
+
+
+def _parse_utc(s):
+    try:
+        t = datetime.fromisoformat(str(s))
+        return t if t.tzinfo else t.replace(tzinfo=timezone.utc)
+    except (TypeError, ValueError):
+        return None
+
+
+KST = timezone(timedelta(hours=9))
+
+
+def fill_time(ord_dt, ord_time):
+    """키움 주문내역의 주문 시각 -> UTC datetime. ord_dt/ord_time 은 한국 날짜·시각이다
+    (정규장 23:30~06:00 KST 의 자정 이후 주문은 다음 한국 날짜로 찍힘, qt/core/sweep.py 참고). 읽을 수 없으면 None."""
+    d = str(ord_dt or "").strip()
+    t = str(ord_time or "").strip().replace(":", "")
+    if len(d) != 8 or not d.isdigit() or len(t) < 4 or not t[:6].isdigit():
+        return None
+    t = (t + "00")[:6]
+    try:
+        return datetime(int(d[:4]), int(d[4:6]), int(d[6:]), int(t[:2]), int(t[2:4]), int(t[4:6]), tzinfo=KST).astimezone(timezone.utc)
+    except ValueError:
+        return None
+
+
+def session_day(ts):
+    """주문 시각(UTC) -> 그 주문이 속한 뉴욕 거래일 'YYYYMMDD'. 뉴욕 20:00 이후(키움 주간거래 등)는 다음 날,
+    토·일이면 월요일. 휴장일은 구분하지 않는다(휴장일엔 체결이 없음)."""
+    ny = ts.astimezone(NY)
+    d = ny.date() + timedelta(days=1 if ny.hour >= 20 else 0)
+    while d.weekday() >= 5:
+        d += timedelta(days=1)
+    return d.strftime("%Y%m%d")
+
+
+def fills_from_history(hist, auto_nos=()):
+    """키움 주문내역 -> 체결 목록. 각 체결에 주문 시각 ts(UTC)와 뉴욕 거래일 day 를 붙인다.
+    (주문번호+한국 주문일로 중복 제거, 체결 0 제외, 시각을 못 읽은 행은 bad 로 따로 돌려준다)"""
+    out, bad, seen = [], [], set()
+    for r in hist:
+        kday, no = str(r.get("ord_dt", "")).strip(), str(r.get("ord_no", "")).strip()
+        side = {"매수": "BUY", "매도": "SELL"}.get(str(r.get("slby_tp_nm", "")).strip())
+        q, px = int(_d(r.get("cntr_qty")) or 0), _d(r.get("cntr_uv")) or Z
+        if (kday, no) in seen or side is None or q <= 0 or px <= 0:
+            continue
+        seen.add((kday, no))
+        ts = fill_time(kday, r.get("ord_time"))
+        f = {"kst_day": kday, "side": side, "qty": q, "price": px, "ts": ts,
+             "symbol": str(r.get("stk_cd", "")).strip().upper(), "name": str(r.get("stk_nm", "")).strip(),
+             "cur": str(r.get("crnc_code", "") or "USD").strip() or "USD", "how": "자동" if no in auto_nos else "수동", "no": no}
+        if ts is None:
+            bad.append(f)
+            continue
+        f["day"], f["t"] = session_day(ts), ts.isoformat()
+        out.append(f)
+    out.sort(key=lambda f: f["ts"])
+    return out, bad
 
 
 def record_day(now_ny, sessions=None):
@@ -276,6 +355,7 @@ def collect(config_path, account, now_ny=None, io=None, day=None, baseline=None)
     gl = cfg.get("global", {})
     profile = gl.get("profile", "quant_bin")
     day = day or resolve_day(now_ny)
+    now_utc = (now_ny or datetime.now(NY)).astimezone(timezone.utc)
     if io is None:
         from .core.broker import KiwoomIO
         io = KiwoomIO(profile)
@@ -290,8 +370,14 @@ def collect(config_path, account, now_ny=None, io=None, day=None, baseline=None)
     try:
         if since is None:
             raise _NoHistory()
+        base_ts = baseline[2] if len(baseline) > 2 else None
+        if base_ts is None:
+            raise RuntimeError("기준일 기록 시각을 읽을 수 없음")
+        # 조회 기간은 한국 날짜: 기준 기록 시각의 한국 날짜 하루 전 ~ 지금 한국 날짜 (자정 KST 이후 정규장 주문 포함)
+        q_start = (base_ts.astimezone(KST).date() - timedelta(days=1)).strftime("%Y%m%d")
+        q_end = now_utc.astimezone(KST).strftime("%Y%m%d")
         try:
-            hist = wr.account_orders(io, since, max(day, since))
+            hist = wr.account_orders(io, q_start, q_end)
         except Exception as exc:
             from .core.broker import is_confirmed_empty_history
             if not is_confirmed_empty_history(exc):
@@ -299,7 +385,13 @@ def collect(config_path, account, now_ny=None, io=None, day=None, baseline=None)
             hist = []                                            # 기간 안에 주문이 하나도 없음
         db = gl.get("journal_path")
         auto = auto_order_nos(db) if db else set()
-        fills = [f for f in wr.account_fills(hist, auto) if since < f["day"] <= day]   # 기준일 체결은 기준 잔고에 이미 반영
+        fills, bad = fills_from_history(hist, auto)
+        # 기준 잔고를 조회한 시각 이후에 낸 주문만 (그 전 주문은 장 마감 뒤 기준 잔고에 이미 반영됨).
+        # 뉴욕 날짜가 아니라 실제 시각으로 자른다: 기준일 정규장의 자정(KST) 이후 체결이 다음 날로 중복 계산되지 않게.
+        fills = [f for f in fills if base_ts < f["ts"] <= now_utc and f["day"] <= day]
+        if bad:
+            warns.append(f"주문 시각을 읽지 못한 체결 {len(bad)}건 제외: "
+                         + ", ".join(f"{f['symbol']} {f['kst_day']} {f['no']}" for f in bad[:5]))
         trades, tw = trades_by_day(fills, positions_from_balance(baseline[1]), balance_qty(bal_rows))
         warns += tw
         realized = trades.get(day, {}).get("pnl", Z)
@@ -308,7 +400,7 @@ def collect(config_path, account, now_ny=None, io=None, day=None, baseline=None)
     except Exception as exc:
         warns.append(f"키움 주문내역 조회 실패({type(exc).__name__}: {exc}) - 실현손익 미기록")
     snap = dict(tot, account=account, day=day, profile=profile, realized_usd=realized,
-                recorded_utc=datetime.now(timezone.utc).isoformat(),
+                recorded_utc=now_utc.isoformat(),
                 warnings="\n".join(warns) or None,
                 raw_balance=json.dumps(bal_rows, ensure_ascii=False), raw_cash=json.dumps(cash_rows, ensure_ascii=False))
     return snap, trades, since
