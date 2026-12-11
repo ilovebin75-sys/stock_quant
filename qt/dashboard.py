@@ -829,17 +829,25 @@ def summarize(sid, sc, st, kind):
         except Exception:
             pass
         add("판정 시각", "A " + _close_window(p) + f" · B {p.get('b_start_ny', '09:45')} NY 이후 · 익절 {p.get('s_start_ny', '09:30')} NY 이후")
-    if not sc.get("sell_enabled"):
-        # 매도 스위치가 꺼져 있으면 익절·청산·매도1·2·3·손절 행 맨 앞에 [꺼짐] (화면에서 빨간색)
-        for _r in out:
-            if _r["k"] in ("익절", "청산", "손절") or _r["k"].startswith("매도1·2·3"):
-                _v = str(_r["v"])
-                for _pre in ("[켜짐] ", "[꺼짐] "):
-                    if _v.startswith(_pre):
-                        _v = _v[len(_pre):]
-                if _v.startswith("[꺼짐 - 현재 적용 안 됨"):
-                    _v = _v[_v.index("] ") + 2:]
-                _r["v"] = "[꺼짐] " + _v
+    # 매도 관련 행(익절·청산·손절·매도1·2·3) 맨 앞에 [켜짐](초록)/[꺼짐](빨강) 표시
+    _sell_on = bool(sc.get("sell_enabled"))
+    for _r in out:
+        if not (_r["k"] in ("익절", "청산", "손절") or _r["k"].startswith("매도1·2·3")):
+            continue
+        _v = str(_r["v"])
+        _flag = None                                    # None: 표시 안 함
+        if _v.startswith("[켜짐] "):
+            _flag, _v = "켜짐", _v[5:]
+        elif _v.startswith("[꺼짐 - 현재 적용 안 됨"):
+            _flag, _v = "꺼짐", _v[_v.index("] ") + 2:]
+        elif _v.startswith("[꺼짐] "):
+            _flag, _v = "꺼짐", _v[5:]
+        elif not _v.startswith(("없음", "꺼짐")):
+            _flag = "켜짐"
+        if not _sell_on and _flag is not None:
+            _flag = "꺼짐"
+        if _flag:
+            _r["v"] = f"[{_flag}] " + _v
     if not sc.get("sell_enabled"):
         add("주의", "매도가 꺼져 있어 익절·청산 주문이 나가지 않습니다 (sell_enabled=false)")
     return out
