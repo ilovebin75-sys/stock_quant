@@ -323,8 +323,9 @@ function singleCard(a,s){
 
 function nq60Card(a, list){
   const on = list.filter(s=>s.enabled), held = list.filter(s=>(s.ledger||{}).shares>0);
-  return `<div class="card ${SEL===a.key+'|group:nq60'?'sel':''}" data-sel="${a.key}|group:nq60">
-    <div class="t"><span class="name">NQ60 그룹</span><span class="pill ${on.length?'p-on':'p-off'}">${on.length}종목 ON</span></div>
+  const stopped = on.length===0;
+  return `<div class="card ${stopped?'off':''} ${SEL===a.key+'|group:nq60'?'sel':''}" data-sel="${a.key}|group:nq60">
+    <div class="t"><span class="name">NQ60 그룹</span><span class="pill ${stopped?'p-warn':'p-on'}">${stopped?'정지':on.length+'종목 ON'}</span></div>
     <div class="sub">나스닥100 시총 상위 60 · EMA20 돌파 진입 · 터틀식 추가/손절</div>
     <div class="row"><span>보유 종목</span><span>${held.length? held.map(s=>s.symbol+' '+s.ledger.shares+'주').join(', ') : '없음'}</span></div></div>`;
 }
