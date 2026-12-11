@@ -346,7 +346,8 @@ function stratOf(acct,id){ const a=DATA.accounts.find(x=>x.key===acct); return a
 function toast(msg, bad){ const t=document.createElement("div"); t.className="toast"+(bad?" bad":""); t.textContent=msg; document.body.appendChild(t); setTimeout(()=>t.remove(), bad?7000:3500); }
 function summaryTable(rows){
   if (!rows||!rows.length) return '';
-  return `<table class="sumtbl">${rows.map(r=>`<tr><td>${esc(r.k)}</td><td>${esc(r.v)}</td></tr>`).join("")}</table>`;
+  return `<table class="sumtbl">${rows.map(r=>{const v=String(r.v==null?'':r.v), off=v.startsWith('[꺼짐]');
+    return `<tr><td>${esc(r.k)}</td><td>${off?'<b style="color:var(--bad)">[꺼짐]</b>'+esc(v.slice(4)):esc(v)}</td></tr>`;}).join("")}</table>`;
 }
 function summaryTable2(L, S, ls, ss){
   const keys = [...new Set([...(L||[]).map(r=>r.k), ...(S||[]).map(r=>r.k)])];

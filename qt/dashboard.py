@@ -830,6 +830,17 @@ def summarize(sid, sc, st, kind):
             pass
         add("판정 시각", "A " + _close_window(p) + f" · B {p.get('b_start_ny', '09:45')} NY 이후 · 익절 {p.get('s_start_ny', '09:30')} NY 이후")
     if not sc.get("sell_enabled"):
+        # 매도 스위치가 꺼져 있으면 익절·청산·매도1·2·3·손절 행 맨 앞에 [꺼짐] (화면에서 빨간색)
+        for _r in out:
+            if _r["k"] in ("익절", "청산", "손절") or _r["k"].startswith("매도1·2·3"):
+                _v = str(_r["v"])
+                for _pre in ("[켜짐] ", "[꺼짐] "):
+                    if _v.startswith(_pre):
+                        _v = _v[len(_pre):]
+                if _v.startswith("[꺼짐 - 현재 적용 안 됨"):
+                    _v = _v[_v.index("] ") + 2:]
+                _r["v"] = "[꺼짐] " + _v
+    if not sc.get("sell_enabled"):
         add("주의", "매도가 꺼져 있어 익절·청산 주문이 나가지 않습니다 (sell_enabled=false)")
     return out
 
