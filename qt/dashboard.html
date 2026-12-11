@@ -313,7 +313,7 @@ function singleCard(a,s){
   return `<div class="card ${s.enabled?'':'off'} ${SEL===a.key+'|'+s.id?'sel':''}" data-sel="${a.key}|${s.id}">
     ${warn?'<span class="pill p-warn warnflag">⚠ 못 나간 주문</span>':''}
     <div class="t"><span class="name">${esc(s.symbol)}</span>${sw(a.key,[s.id],s.enabled,s.symbol+' ('+s.id+')')}</div>
-    <div class="sub">${esc(s.id)} · ${esc(s.label)}${s.sell_enabled?'':' · 매도 꺼짐'}</div>
+    <div class="sub">${esc(s.id)} · ${esc(s.label)}${s.sell_enabled?'':' · <b style="color:var(--bad)">[매도 꺼짐]</b>'}</div>
     <div class="row"><span class="sub">${DATA.market_open?'현재가':'종가'}</span><span>${priceTxt(s.price)}</span></div>
     ${s.cycle_text?`<div class="cyc">${esc(s.cycle_text)}</div>`:(s.cycle_len?`<div class="sub">1사이클 ${s.cycle_len}회</div>`:'')}
     <div class="row"><span>장부</span><span>${L.shares==null?'-':L.shares+'주'}${L.shares?' @'+usd(L.avg_cost):''}</span></div>
