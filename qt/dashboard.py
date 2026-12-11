@@ -18,6 +18,7 @@
     롱 우선 시작·정지(예산 초과)·롱 먼저 대기 상태, 양쪽 보유
   - 각 전략: 규칙(전략 파일 설명), 파라미터, 장부 보유/평단, 키움 보유/평가손익, 최근 주문, 건너뛴 주문, 추세 지표
   - NQ30(별도 프로그램) 상태
+  - KR 인버스(QQQ 15분 급락) 전략 규칙과 백테스트 결과 (qt/kr_inverse_qqq_bt.json, 실매매 전)
 키움 조회는 읽기 전용 명령(잔고, 현금, 일봉, 호가)만 쓰며 5분간 캐시한다.
 """
 import argparse
@@ -40,6 +41,7 @@ HOME = Path.home()
 ROOT = HOME / "stock_quant"
 ACCOUNTS = [("bin", "bin전략", ROOT / "qt_config.json"), ("k2", "k2전략", ROOT / "qt_config_k2.json")]   # 화면 이름 (메일 리포트의 account_label 과 별개)
 NQ30_DIR = HOME / "nq30_quant"
+KRINV_FILE = Path(__file__).with_name("kr_inverse_qqq_bt.json")   # KR 인버스(QQQ 15분) 전략: 백테스트 결과만 (주문 코드 없음)
 SENT = ("ACKED", "PARTIAL", "FILLED", "CANCELLED", "UNKNOWN")
 CACHE_SEC = 300
 STATE_TXT = {"LONG": "롱 매수", "SHORT": "숏 매수", "WAIT": "숏 대기(롱 먼저)", "PAUSED": "정지·홀딩", "NODATA": "신호 없음"}
@@ -887,6 +889,14 @@ def nq30_rules():
     return {k: (list(vals[k]) if isinstance(vals[k], tuple) else vals[k]) for k in keys if k in vals}
 
 
+def kr_inverse():
+    """KR 인버스(QQQ 15분 급락) 전략: 저장된 백테스트 결과 파일을 읽기만 한다."""
+    try:
+        return json.loads(KRINV_FILE.read_text(encoding="utf-8"))
+    except Exception as exc:
+        return {"error": f"{type(exc).__name__}: {exc}", "file": str(KRINV_FILE)}
+
+
 class Collector:
     def __init__(self, use_broker=True):
         self.use_broker = use_broker
@@ -1036,6 +1046,7 @@ class Collector:
         acc["notes"] = br.candle_summary()
         if key == "bin":
             acc["nq30"] = self.nq30()
+            acc["krinv"] = kr_inverse()
         return acc
 
     def pairs(self, cfg, objs, strategies, by_sid, rebases, br):
