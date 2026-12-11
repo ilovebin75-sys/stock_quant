@@ -132,7 +132,7 @@ canvas{width:100%;height:260px;display:block}
   <div class="meta" id="meta">불러오는 중…</div>
   <div class="spacer"></div>
   <span class="note">읽기 전용 (켜기/끄기는 서버에서)</span>
-  <label class="tog"><input type="checkbox" id="onlyOn">켜진 것만 보기</label>
+  <label class="tog"><input type="checkbox" id="onlyOn">켜진 것 · 모의 테스트만 보기</label>
   <button id="refresh">새로고침</button>
 </header>
 <main>
@@ -203,11 +203,15 @@ function acctHtml(a){
   }
   h += `<h3>단일 종목 전략 · 켜짐 ${singlesAll.filter(s=>s.enabled).length} / ${singlesAll.length}</h3>`;
   h += singles.length ? `<div class="grid">${singles.map(s=>singleCard(a,s)).join("")}</div>` : `<div class="empty">없음</div>`;
-  if (nq60.length || a.nq30 || a.krinv){
-    h += `<h3>그룹 · 별도 프로그램</h3><div class="grid">`;
-    if (nq60.length) h += nq60Card(a, nq60);
-    if (a.nq30 && a.nq30.exists) h += nq30Card(a, a.nq30);
-    if (a.krinv) h += krinvCard(a, a.krinv);
+  // 켜진 것만 보기: 실매매로 켜진 것 + 모의 테스트 중인 것(KR 인버스)은 보이고, 정지된 그룹은 숨김
+  const showNq60 = nq60.length && (off || nq60.some(s=>s.enabled));
+  const showNq30 = a.nq30 && a.nq30.exists && (off || !(a.nq30.stop||[]).length);
+  const showKrinv = !!a.krinv;
+  if (showNq60 || showNq30 || showKrinv){
+    h += `<h3>그룹 · 별도 프로그램 · 모의 테스트</h3><div class="grid">`;
+    if (showNq60) h += nq60Card(a, nq60);
+    if (showNq30) h += nq30Card(a, a.nq30);
+    if (showKrinv) h += krinvCard(a, a.krinv);
     h += `</div>`;
   }
   h += `<div id="pnl-${a.key}" class="pnlbox"><h3>전략별 손익</h3><div class="empty">불러오는 중…</div></div>`;
