@@ -202,10 +202,11 @@ function acctHtml(a){
   }
   h += `<h3>단일 종목 전략 · 켜짐 ${singlesAll.filter(s=>s.enabled).length} / ${singlesAll.length}</h3>`;
   h += singles.length ? `<div class="grid">${singles.map(s=>singleCard(a,s)).join("")}</div>` : `<div class="empty">없음</div>`;
-  if (nq60.length || a.nq30){
+  if (nq60.length || a.nq30 || a.krinv){
     h += `<h3>그룹 · 별도 프로그램</h3><div class="grid">`;
     if (nq60.length) h += nq60Card(a, nq60);
     if (a.nq30 && a.nq30.exists) h += nq30Card(a, a.nq30);
+    if (a.krinv) h += krinvCard(a, a.krinv);
     h += `</div>`;
   }
   h += `<div id="pnl-${a.key}" class="pnlbox"><h3>전략별 손익</h3><div class="empty">불러오는 중…</div></div>`;
@@ -337,6 +338,34 @@ function nq30Card(a, n){
     <div class="row"><span>보유 종목</span><span>${held.length? held.map(p=>p.symbol+' '+p.shares+'주').join(', ') : '없음'}</span></div>
     ${nq30QtyLine(n)}</div>`;
 }
+function krinvCard(a, k){
+  const v = (k.variants||[]).find(x=>String(x.label).includes("채택")) || (k.variants||[])[0] || {};
+  return `<div class="card off ${SEL===a.key+'|group:krinv'?'sel':''}" data-sel="${a.key}|group:krinv">
+    <div class="t"><span class="name">${esc(k.name||'KR 인버스')}</span><span class="pill p-off">백테스트만</span></div>
+    <div class="sub">KODEX200 플러스 출발 + QQQ 직전 15분 −0.40% → 인버스2X(252670)</div>
+    ${k.error?`<div class="err">${esc(k.error)}</div>`:`<div class="row"><span>6개월 백테스트</span><span>${v.trades??'-'}회 · 승률 ${v.win_pct??'-'}% · 누적 <b class="${cls(v.compound_pct)}">${pct(v.compound_pct)}</b></span></div>`}
+    <div class="row"><span>실매매</span><span>계좌 미지정 · 주문 코드 없음</span></div></div>`;
+}
+function krinvDetail(k){
+  if (k.error) return `<div class="d-head"><h2>KR 인버스</h2></div><div class="err">${esc(k.error)}</div>`;
+  const tr = k.trades||[], vs = k.variants||[], tc = k.threshold_compare||[];
+  return `<div class="d-head"><h2>${esc(k.name)}</h2><span class="pill p-off">${esc(k.status)}</span></div>
+  <div class="cols"><div>
+    <div class="box"><h4>규칙</h4>${summaryTable((k.rules||[]).map(r=>({k:r[0],v:r[1]})))}</div>
+    <div class="box"><h4>손절별 결과 (${esc(k.period)}, 매번 같은 금액 전부 투입, 복리)</h4>
+      <table><tr><th class="l">손절</th><th>매매</th><th>승률</th><th>1회 평균</th><th>누적</th><th>최악</th><th>1호가 비싸게 샀을 때 누적</th></tr>
+      ${vs.map(x=>`<tr><td class="l">${esc(x.label)}</td><td>${x.trades}</td><td>${x.win_pct}%</td><td class="${cls(x.avg_pct)}">${pct(x.avg_pct)}</td><td class="${cls(x.compound_pct)}"><b>${pct(x.compound_pct)}</b></td><td class="${cls(x.worst_pct)}">${pct(x.worst_pct)}</td><td class="${cls(x.slip1_compound_pct)}">${pct(x.slip1_compound_pct)}</td></tr>`).join("")}</table></div>
+    <div class="box"><h4>매매 내역 (기준 −0.40%, 플러스 출발일)</h4>
+      <table><tr><th class="l">날짜</th><th>신호</th><th>QQQ 15분</th><th>진입가</th><th class="l">매도</th><th>손절 없음</th><th>−3%</th><th>−2%</th></tr>
+      ${tr.map(t=>`<tr><td class="l">${esc(t.date)}</td><td>${esc(t.signal)}</td><td>${pct(t.r15)}</td><td>${t.entry}원</td><td class="l">${esc(t.exit)}</td><td class="${cls(t.ret_nostop)}">${pct(t.ret_nostop)}</td><td class="${cls(t.ret_stop3)}">${pct(t.ret_stop3)}</td><td class="${cls(t.ret_stop2)}">${pct(t.ret_stop2)}</td></tr>`).join("")}</table></div>
+  </div><div>
+    <div class="box"><h4>기준값을 바꾸면 (플러스 출발일, 1회 평균)</h4>
+      <table><tr><th class="l">QQQ 15분</th><th>매매</th><th>손절 없음</th><th>−3% 손절</th></tr>
+      ${tc.map(x=>`<tr><td class="l">${pct(x.th)}</td><td>${x.trades}</td><td class="${cls(x.avg_nostop)}">${pct(x.avg_nostop)}</td><td class="${cls(x.avg_stop3)}">${pct(x.avg_stop3)}</td></tr>`).join("")}</table></div>
+    <div class="box"><h4>가정과 주의</h4><div style="font-size:13px;line-height:1.7">${(k.assumptions||[]).map(x=>'• '+esc(x)).join('<br>')}</div>
+      <div class="note" style="margin-top:8px">계산: ${esc(k.source)} · ${esc(k.generated_kst)}</div></div>
+  </div></div>`;
+}
 
 function sw(acct, ids, on, label, small){                           // 읽기 전용: 켜짐/꺼짐 표시만
   return `<span class="pill ${on?'p-on':'p-off'}">${on?'ON':'OFF'}</span>`;
@@ -362,6 +391,7 @@ function findSel(sel){
   if (id.startsWith("pair:")) { const p=a.pairs.find(x=>x.id===id); return p&&{a,type:"pair",p}; }
   if (id==="group:nq60") return {a,type:"nq60"};
   if (id==="group:nq30") return a.nq30 ? {a,type:"nq30"} : null;
+  if (id==="group:krinv") return a.krinv ? {a,type:"krinv"} : null;
   const s = a.strategies.find(x=>x.id===id); return s&&{a,type:"single",s};
 }
 function select(sel, scroll){
@@ -369,10 +399,10 @@ function select(sel, scroll){
   SEL = sel; localStorage.setItem("dash_sel", sel);
   document.querySelectorAll(".card").forEach(c=>c.classList.toggle("sel", c.dataset.sel===sel));
   const el = $("#detail");
-  el.innerHTML = f.type==="pair" ? pairDetail(f.a,f.p) : f.type==="single" ? singleDetail(f.a,f.s) : f.type==="nq60" ? nq60Detail(f.a) : nq30Detail(f.a.nq30);
+  el.innerHTML = f.type==="pair" ? pairDetail(f.a,f.p) : f.type==="single" ? singleDetail(f.a,f.s) : f.type==="nq60" ? nq60Detail(f.a) : f.type==="krinv" ? krinvDetail(f.a.krinv) : nq30Detail(f.a.nq30);
   if (f.type==="pair" && f.p.signal && (f.p.signal.series||[]).length) drawChart($("#chart"), f.p.signal.series, `EMA${f.p.ema_fast}`, `EMA${f.p.ema_slow}`, f.p.signal.series_until?null:f.p.signal.flip_price);
   if (f.type==="single") loadTrend(f.a, f.s);
-  if (f.type!=="nq30") loadBt(f.a.key, f.type==="pair" ? f.p.id : f.type==="nq60" ? "group:nq60" : (f.s.kind==="nq60" ? "group:nq60" : f.s.id));
+  if (f.type!=="nq30" && f.type!=="krinv") loadBt(f.a.key, f.type==="pair" ? f.p.id : f.type==="nq60" ? "group:nq60" : (f.s.kind==="nq60" ? "group:nq60" : f.s.id));
   el.querySelectorAll("[data-sel]").forEach(c=>c.onclick=()=>select(c.dataset.sel,true));
   bindSwitches(el);
   if (scroll && window.innerWidth <= 1250) el.scrollIntoView({behavior:"smooth", block:"start"});
