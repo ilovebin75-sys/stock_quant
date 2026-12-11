@@ -1,0 +1,486 @@
+#!/usr/bin/env python3
+"""계좌별 성과 기록 + 기간별 리포트 (읽기 전용 조회만, 주문 없음, 주문 저널을 건드리지 않음).
+
+  python -m qt.perf record                      두 계좌(bin, k2)의 장 마감 성과를 기록
+  python -m qt.perf record --account k2         한 계좌만
+  python -m qt.perf report                      일별 리포트 (두 계좌)
+  python -m qt.perf report --period week        주별  (day | week | month | year)
+  python -m qt.perf report --period month --account bin --from 2026-01-01 --csv ~/perf_bin_month.csv
+  python -m qt.perf show                        저장된 일별 원자료
+자동 기록: bash ~/stock_quant/qt/setup_perf.sh (한국시간 화~토 06:20) / 해제: bash ~/stock_quant/qt/stop_perf.sh
+
+저장 위치: ~/stock_quant/qt_state/perf.sqlite3 (계좌 구분 열 account, 주문 저널과 별도 파일)
+  snapshots     하루 1행: 평가금액, 매입금액, 평가이익(USD/원), 주문가능 USD, 그날 실현손익, 원본 잔고 JSON
+  trades_daily  키움 주문내역으로 다시 계산한 일별 매수금액/매도금액/실현손익 (기록할 때마다 기준일부터 전체 갱신)
+
+계산 기준 (USD, 해외주식)
+- 평가금액   = 키움 잔고 행 evlt_amt 합, 매입금액 = frgn_stk_book_amt 합, 평가이익 = pl_amt 합 (키움 기준)
+- 실현손익   = (매도 체결단가 - 그 시점 이동평균 단가) x 매도수량, 주간 리포트(qt.weekly_report)와 같은 방식.
+               기준일 = 설정 weekly.base_date (없으면 전략 history_start 중 가장 이른 날),
+               그 이전 보유분은 weekly.base_positions 로 시작 수량/단가를 넣는다. 수수료/세금 미반영.
+- 기간 손익  = 기간 실현손익 + (기간 말 평가이익 - 직전 기록일 평가이익). 입출금·신규 매수 원금은 손익에 들어가지 않는다.
+- 일 수익률  = 그날 손익 / (직전 기록일 평가금액 + 그날까지의 매수금액)
+- 기간 수익률 = 일 수익률을 이어 곱한 시간가중수익률 (입출금/매수 규모 변화의 영향을 줄임)
+- 평가이익률 = 기간 말 평가이익 / 기간 말 매입금액
+- 첫 기록일은 비교할 직전 값이 없어 손익을 계산하지 않는다(기준일). 기록이 빠진 날은 다음 기록일 손익에 합쳐진다.
+"""
+import argparse
+import csv
+import json
+import sqlite3
+import sys
+from datetime import date, datetime, timedelta, timezone
+from decimal import Decimal, ROUND_HALF_UP
+from pathlib import Path
+
+from .core.common import CENT, NY
+
+ROOT = Path.home() / "stock_quant"
+DB = "~/stock_quant/qt_state/perf.sqlite3"
+ACCOUNTS = {"bin": str(ROOT / "qt_config.json"), "k2": str(ROOT / "qt_config_k2.json")}
+Z = Decimal("0")
+
+SCHEMA = """
+CREATE TABLE IF NOT EXISTS snapshots (
+  account TEXT NOT NULL, day TEXT NOT NULL, recorded_utc TEXT NOT NULL, profile TEXT,
+  eval_usd TEXT, book_usd TEXT, unrealized_usd TEXT,
+  eval_krw TEXT, book_krw TEXT, unrealized_krw TEXT, fx_krw_per_usd TEXT,
+  cash_usd TEXT, realized_usd TEXT, n_holdings INTEGER,
+  warnings TEXT, raw_balance TEXT, raw_cash TEXT,
+  PRIMARY KEY (account, day));
+CREATE TABLE IF NOT EXISTS trades_daily (
+  account TEXT NOT NULL, day TEXT NOT NULL,
+  buy_usd TEXT, sell_usd TEXT, sell_cost_usd TEXT, realized_usd TEXT, n_buys INTEGER, n_sells INTEGER,
+  updated_utc TEXT NOT NULL,
+  PRIMARY KEY (account, day));
+"""
+
+
+# ---------- 저장소 ----------
+def connect(path=DB):
+    p = Path(path).expanduser()
+    p.parent.mkdir(parents=True, exist_ok=True)
+    con = sqlite3.connect(str(p))
+    con.row_factory = sqlite3.Row
+    con.executescript(SCHEMA)
+    return con
+
+
+def _s(x):
+    return None if x is None else str(x)
+
+
+def _d(v):
+    if v is None or v == "":
+        return None
+    try:
+        return Decimal(str(v).replace(",", "").strip().lstrip("+"))
+    except Exception:
+        return None
+
+
+def save_snapshot(con, snap):
+    cols = ["account", "day", "recorded_utc", "profile", "eval_usd", "book_usd", "unrealized_usd", "eval_krw", "book_krw",
+            "unrealized_krw", "fx_krw_per_usd", "cash_usd", "realized_usd", "n_holdings", "warnings", "raw_balance", "raw_cash"]
+    vals = [snap.get(c) if c in ("n_holdings",) else _s(snap.get(c)) for c in cols]
+    with con:
+        con.execute(f"INSERT OR REPLACE INTO snapshots ({','.join(cols)}) VALUES ({','.join('?' * len(cols))})", vals)
+
+
+def save_trades(con, account, days, since=None):
+    """기준일(since) 이후의 일별 체결 집계를 통째로 바꾼다 (다시 계산한 값이 항상 최신)."""
+    now = datetime.now(timezone.utc).isoformat()
+    with con:
+        if since:
+            con.execute("DELETE FROM trades_daily WHERE account=? AND day>=?", (account, since))
+        for day, t in days.items():
+            con.execute("INSERT OR REPLACE INTO trades_daily VALUES (?,?,?,?,?,?,?,?,?)",
+                        (account, day, _s(t["buy"]), _s(t["sell"]), _s(t["cost"]), _s(t["pnl"]), t["nb"], t["ns"], now))
+
+
+def load(con, account):
+    snaps = [dict(r) for r in con.execute("SELECT * FROM snapshots WHERE account=? ORDER BY day", (account,))]
+    trades = {r["day"]: dict(r) for r in con.execute("SELECT * FROM trades_daily WHERE account=? ORDER BY day", (account,))}
+    return snaps, trades
+
+
+def accounts_in(con):
+    return [r[0] for r in con.execute("SELECT DISTINCT account FROM snapshots ORDER BY account")]
+
+
+# ---------- 수집 (읽기 전용) ----------
+def summarize_balance(rows, cash_rows=()):
+    """키움 잔고 행 -> 계좌 합계. USD 가 아닌 통화의 종목은 합계에서 빼고 경고."""
+    tot = {k: Z for k in ("eval_usd", "book_usd", "unrealized_usd", "eval_krw", "book_krw")}
+    n, warns, fx = 0, [], None
+    for r in rows:
+        if not isinstance(r, dict) or not str(r.get("stk_cd", "")).strip():
+            continue
+        cur = str(r.get("crnc_code") or "USD").strip() or "USD"
+        sym = str(r["stk_cd"]).strip().upper()
+        if cur != "USD":
+            warns.append(f"{sym}: 통화 {cur} - 합계에서 제외")
+            continue
+        ev, bk, pl = _d(r.get("evlt_amt")), _d(r.get("frgn_stk_book_amt")), _d(r.get("pl_amt"))
+        if ev is None:
+            warns.append(f"{sym}: 평가금액 없음 - 합계에서 제외")
+            continue
+        n += 1
+        tot["eval_usd"] += ev
+        tot["book_usd"] += bk if bk is not None else Z
+        tot["unrealized_usd"] += pl if pl is not None else (ev - (bk or Z))
+        tot["eval_krw"] += _d(r.get("evlt_amt_krw")) or Z
+        tot["book_krw"] += _d(r.get("frgn_stk_book_amt_krw")) or Z
+        fx = fx or _d(r.get("exch_rate"))
+    tot["unrealized_krw"] = tot["eval_krw"] - tot["book_krw"]
+    usd = [x for x in cash_rows if isinstance(x, dict) and x.get("crnc_code") == "USD"]
+    cash = _d(usd[0].get("fc_ord_alowa")) if len(usd) == 1 else None
+    return dict(tot, n_holdings=n, fx_krw_per_usd=fx, cash_usd=cash), warns
+
+
+def trades_by_day(fills, base_positions=None, balance=None):
+    """키움 체결 목록 -> {뉴욕거래일: 매수/매도/실현손익} (종목별 이동평균). 경고 목록도 돌려준다."""
+    from .weekly_report import replay
+    base, out, warns = base_positions or {}, {}, []
+    for sym in sorted({f["symbol"] for f in fills}):
+        fs = [f for f in fills if f["symbol"] == sym]
+        if fs[0]["cur"] != "USD":
+            warns.append(f"{sym}: 통화 {fs[0]['cur']} - 실현손익 합계에서 제외")
+            continue
+        bp = base.get(sym, {})
+        fs, shares, oversold = replay(fs, int(bp.get("shares", 0)), _d(bp.get("avg_cost", 0)) or Z)
+        if oversold or (balance is not None and balance.get(sym, 0) != shares):
+            warns.append(f"{sym}: 다시 계산한 수량({shares}주)이 키움 잔고({(balance or {}).get(sym, '?')}주)와 다름 - "
+                         f"기준일 이전 보유분은 설정 weekly.base_positions 에 넣어야 실현손익이 정확합니다")
+        for f in fs:
+            d = out.setdefault(f["day"], {"buy": Z, "sell": Z, "cost": Z, "pnl": Z, "nb": 0, "ns": 0})
+            amt = f["price"] * f["qty"]
+            if f["side"] == "BUY":
+                d["buy"] += amt; d["nb"] += 1
+            else:
+                d["sell"] += amt; d["ns"] += 1; d["cost"] += f.get("cost", Z); d["pnl"] += f.get("pnl", Z)
+    return out, warns
+
+
+def record_day(now_ny, sessions=None):
+    """기록할 뉴욕 거래일 'YYYYMMDD'. 장 마감(16:00 NY, 조기폐장 반영) 이후에만 그날, 그 전이면 None (장중 값 저장 방지).
+    주말/휴일에는 직전 거래일."""
+    d = now_ny.date()
+    if sessions is not None:
+        try:
+            cal = sessions.cal
+            if cal.is_session(d.isoformat()):
+                close = cal.session_close(d.isoformat()).to_pydatetime().astimezone(NY)
+                return d.strftime("%Y%m%d") if now_ny >= close else None
+            return cal.date_to_session(d.isoformat(), direction="previous").strftime("%Y%m%d")
+        except Exception:
+            pass
+    if d.weekday() < 5:                                         # 달력이 없으면 평일 16:00 기준 (휴일은 구분 못 함)
+        return d.strftime("%Y%m%d") if now_ny.hour >= 16 else None
+    return (d - timedelta(days=d.weekday() - 4)).strftime("%Y%m%d")
+
+
+def auto_order_nos(db):
+    """주문 저널의 주문번호 (자동/수동 구분용). 읽기 전용 연결로만 열고 없거나 실패하면 빈 집합."""
+    p = Path(db).expanduser()
+    if not p.is_file():
+        return set()
+    try:
+        con = sqlite3.connect(f"file:{p}?mode=ro", uri=True)
+        try:
+            return {str(r[0]).strip() for r in con.execute("SELECT broker_order_no FROM intents") if r[0]}
+        finally:
+            con.close()
+    except sqlite3.Error:
+        return set()
+
+
+def collect(config_path, account, now_ny=None, io=None, day=None):
+    """한 계좌의 오늘 기록과 일별 체결 집계를 만든다 (조회만). io 는 테스트용 주입."""
+    from . import weekly_report as wr
+    cfg = json.loads(Path(config_path).expanduser().read_text())
+    gl = cfg.get("global", {})
+    profile = gl.get("profile", "quant_bin")
+    now_ny = now_ny or datetime.now(NY)
+    if day is None:
+        try:
+            from .core.broker import XnysSession
+            sess = XnysSession()
+        except Exception:
+            sess = None
+        day = record_day(now_ny, sess)
+        if day is None:
+            raise RuntimeError("장 마감 전입니다 (뉴욕 16:00 이후 기록). 강제로 기록하려면 --day YYYYMMDD")
+    if io is None:
+        from .core.broker import KiwoomIO
+        io = KiwoomIO(profile)
+    bal_rows = [r for r in io._cli("accounts", "balance").get("result_list", []) if isinstance(r, dict)]
+    cash_rows = [r for r in io._cli("accounts", "cash").get("result_list", []) if isinstance(r, dict)]
+    tot, warns = summarize_balance(bal_rows, cash_rows)
+    since = wr.base_date(cfg)
+    trades, realized = None, None
+    try:
+        try:
+            hist = wr.account_orders(io, since, max(day, since))
+        except Exception as exc:
+            from .core.broker import is_confirmed_empty_history
+            if not is_confirmed_empty_history(exc):
+                raise
+            hist = []                                            # 기간 안에 주문이 하나도 없음
+        db = gl.get("journal_path")
+        auto = auto_order_nos(db) if db else set()
+        fills = wr.account_fills(hist, auto)
+        balance = {str(r["stk_cd"]).strip().upper(): int(_d(r.get("poss_qty")) or 0) for r in bal_rows
+                   if str(r.get("stk_cd", "")).strip()}
+        trades, tw = trades_by_day(fills, cfg.get("weekly", {}).get("base_positions", {}), balance)
+        warns += tw
+        realized = trades.get(day, {}).get("pnl", Z)
+    except Exception as exc:
+        warns.append(f"키움 주문내역 조회 실패({type(exc).__name__}: {exc}) - 실현손익 미기록")
+    snap = dict(tot, account=account, day=day, profile=profile, realized_usd=realized,
+                recorded_utc=datetime.now(timezone.utc).isoformat(),
+                warnings="\n".join(warns) or None,
+                raw_balance=json.dumps(bal_rows, ensure_ascii=False), raw_cash=json.dumps(cash_rows, ensure_ascii=False))
+    return snap, trades, since
+
+
+def cmd_record(a):
+    con = connect(a.db)
+    rc = 0
+    for acct, path in targets(a):
+        if not Path(path).expanduser().is_file():
+            print(f"[{acct}] 설정 파일 없음: {path} - 건너뜀")
+            continue
+        try:
+            day = a.day.replace("-", "") if a.day else None
+            snap, trades, since = collect(path, acct, day=day)
+            exists = con.execute("SELECT 1 FROM snapshots WHERE account=? AND day=?", (acct, snap["day"])).fetchone()
+            if exists and not a.overwrite:
+                print(f"[{acct}] {snap['day']} 이미 기록됨 - 건너뜀 (--overwrite 로 덮어쓰기)")
+            else:
+                save_snapshot(con, snap)
+                print(f"[{acct}] {snap['day']} 기록: 평가금액 {money(snap['eval_usd'])} / 매입금액 {money(snap['book_usd'])} / "
+                      f"평가이익 {sgn(snap['unrealized_usd'])} / 실현손익 {sgn(snap['realized_usd'])} / 보유 {snap['n_holdings']}종목")
+            if trades is not None:
+                save_trades(con, acct, trades, since)
+            for w in (snap["warnings"] or "").splitlines():
+                print(f"[{acct}] ⚠ {w}")
+        except Exception as exc:
+            rc = 1
+            print(f"[{acct}] 기록 실패: {type(exc).__name__}: {exc}")
+    return rc
+
+
+# ---------- 리포트 계산 ----------
+def daily_rows(snaps, trades):
+    """기록일마다 손익·수익률. 첫 기록일은 손익 None (기준일)."""
+    out, prev = [], None
+    for s in snaps:
+        ev, bk, ur = _d(s["eval_usd"]) or Z, _d(s["book_usd"]) or Z, _d(s["unrealized_usd"]) or Z
+        row = {"day": s["day"], "eval_usd": ev, "book_usd": bk, "unrealized_usd": ur, "eval_krw": _d(s["eval_krw"]),
+               "cash_usd": _d(s["cash_usd"]), "realized_usd": None, "pnl_usd": None, "ret": None,
+               "prev_day": prev["day"] if prev else None, "prev_eval_usd": prev["eval_usd"] if prev else None,
+               "prev_unrealized_usd": prev["unrealized_usd"] if prev else None}
+        if prev is not None:
+            span = [t for d, t in trades.items() if prev["day"] < d <= s["day"]]
+            if span or trades:
+                rz = sum((_d(t["realized_usd"]) or Z for t in span), Z)
+            else:                                                   # 체결 집계가 없으면 기록 당시 값
+                rz = _d(s["realized_usd"]) or Z
+            buys = sum((_d(t["buy_usd"]) or Z for t in span), Z)
+            pnl = rz + ur - prev["unrealized_usd"]
+            base = prev["eval_usd"] + buys
+            row.update(realized_usd=rz, pnl_usd=pnl, ret=(pnl / base) if base > 0 else None)
+        out.append(row)
+        prev = row
+    return out
+
+
+def period_key(day, period):
+    d = date(int(day[:4]), int(day[4:6]), int(day[6:]))
+    if period == "day":
+        return d.isoformat()
+    if period == "week":
+        y, w, _ = d.isocalendar()
+        return f"{y}-W{w:02d}"
+    if period == "month":
+        return d.strftime("%Y-%m")
+    return d.strftime("%Y")
+
+
+def aggregate(rows, period, start=None, end=None):
+    """일별 행 -> 기간별 (손익 합, 실현손익 합, 연결 수익률, 기간 말 평가금액/평가이익)."""
+    groups = {}
+    for r in rows:
+        if (start and r["day"] < start) or (end and r["day"] > end):
+            continue
+        groups.setdefault(period_key(r["day"], period), []).append(r)
+    out = []
+    for k, rs in groups.items():
+        last, first = rs[-1], rs[0]
+        known = [r for r in rs if r["pnl_usd"] is not None]
+        growth, n_ret = Decimal(1), 0
+        for r in rs:
+            if r["ret"] is not None:
+                growth *= 1 + r["ret"]; n_ret += 1
+        start_ur = first["prev_unrealized_usd"] if first["pnl_usd"] is not None else first["unrealized_usd"]
+        out.append({"period": k, "from": first["prev_day"] if first["pnl_usd"] is not None else first["day"], "to": last["day"],
+                    "days": len(rs),
+                    "pnl_usd": sum((r["pnl_usd"] for r in known), Z) if known else None,
+                    "realized_usd": sum((r["realized_usd"] for r in known), Z) if known else None,
+                    "ret": (growth - 1) if n_ret else None,
+                    "start_eval_usd": first["prev_eval_usd"] if first["pnl_usd"] is not None else first["eval_usd"],
+                    "eval_usd": last["eval_usd"], "eval_krw": last["eval_krw"], "book_usd": last["book_usd"],
+                    "unrealized_usd": last["unrealized_usd"],
+                    "unrealized_chg_usd": (last["unrealized_usd"] - start_ur) if known and start_ur is not None else None,
+                    "unrealized_rt": (last["unrealized_usd"] / last["book_usd"]) if last["book_usd"] > 0 else None,
+                    "cash_usd": last["cash_usd"]})
+    return out
+
+
+# ---------- 표시 ----------
+def money(x):
+    if x is None:
+        return "-"
+    x = Decimal(x).quantize(CENT, rounding=ROUND_HALF_UP)
+    return ("-" if x < 0 else "") + "$" + f"{abs(x):,.2f}"
+
+
+def sgn(x):
+    if x is None:
+        return "-"
+    x = Decimal(x).quantize(CENT, rounding=ROUND_HALF_UP)
+    return ("+" if x > 0 else "") + money(x)
+
+
+def pct(r):
+    if r is None:
+        return "-"
+    p = (Decimal(r) * 100).quantize(CENT, rounding=ROUND_HALF_UP)
+    return ("+" if p > 0 else "") + f"{p}%"
+
+
+def krw(x):
+    return "-" if x is None else f"{Decimal(x).quantize(Decimal(1), rounding=ROUND_HALF_UP):,}원"
+
+
+PERIOD_NAME = {"day": "일별", "week": "주별", "month": "월별", "year": "년별"}
+COLS = [("기간", "period", str, 10), ("손익", "pnl_usd", sgn, 13), ("수익률", "ret", pct, 9),
+        ("실현손익", "realized_usd", sgn, 13), ("평가이익", "unrealized_usd", sgn, 13),
+        ("평가이익증감", "unrealized_chg_usd", sgn, 13), ("평가이익률", "unrealized_rt", pct, 9),
+        ("평가금액", "eval_usd", money, 13), ("평가금액(원)", "eval_krw", krw, 16)]
+
+
+def build_text(account, items, period, warns=()):
+    w = lambda s, n: s + " " * max(0, n - sum(2 if ord(c) > 0x1100 else 1 for c in s))
+    lines = [f"=== [{account}] {PERIOD_NAME[period]} 성과 (USD, 뉴욕 거래일 · 장 마감 기록 기준 · 수수료/세금 미반영) ==="]
+    if not items:
+        return "\n".join(lines + ["  기록이 없습니다. 먼저 python -m qt.perf record"])
+    lines.append("  ".join(w(h, n) for h, _, _, n in COLS))
+    for it in items:
+        lines.append("  ".join(w(f(it[k]), n) for _, k, f, n in COLS))
+    known = [it for it in items if it["pnl_usd"] is not None]
+    if known:
+        g = Decimal(1)
+        for it in known:
+            if it["ret"] is not None:
+                g *= 1 + it["ret"]
+        lines.append(f"  합계: 손익 {sgn(sum((i['pnl_usd'] for i in known), Z))} / "
+                     f"실현손익 {sgn(sum((i['realized_usd'] for i in known), Z))} / 누적 수익률 {pct(g - 1)} "
+                     f"({known[0]['from']} 이후)")
+    if items and items[0]["pnl_usd"] is None:
+        lines.append(f"  * {items[0]['to']} 는 첫 기록일(기준일)이라 손익을 계산하지 않았습니다.")
+    for x in warns:
+        lines.append(f"  ⚠ {x}")
+    return "\n".join(lines)
+
+
+def _csv_val(k, v):
+    if v is None:
+        return ""
+    if isinstance(v, Decimal):
+        q = Decimal("0.000001") if k in ("ret", "unrealized_rt") else (Decimal(1) if k == "eval_krw" else CENT)
+        return str(v.quantize(q, rounding=ROUND_HALF_UP))
+    return str(v)
+
+
+def write_csv(path, account_items):
+    keys = ["account"] + [k for _, k, _, _ in COLS] + ["from", "to", "days", "start_eval_usd", "book_usd", "cash_usd"]
+    p = Path(path).expanduser()
+    with p.open("w", newline="", encoding="utf-8-sig") as fh:          # 엑셀에서 한글이 깨지지 않게 BOM
+        wr = csv.DictWriter(fh, fieldnames=keys, extrasaction="ignore")
+        wr.writeheader()
+        for acct, items in account_items:
+            for it in items:
+                wr.writerow({k: _csv_val(k, it.get(k)) for k in keys} | {"account": acct})
+    return p
+
+
+def _day_arg(s):
+    return s.replace("-", "") if s else None
+
+
+def targets(a):
+    if a.config:
+        return [(a.account if a.account != "all" else Path(a.config).stem, a.config)]
+    return list(ACCOUNTS.items()) if a.account == "all" else [(a.account, ACCOUNTS[a.account])]
+
+
+def cmd_report(a):
+    con = connect(a.db)
+    accts = accounts_in(con) if a.account == "all" and not a.config else [t[0] for t in targets(a)]
+    texts, dump = [], []
+    for acct in accts:
+        snaps, trades = load(con, acct)
+        items = aggregate(daily_rows(snaps, trades), a.period, _day_arg(a.start), _day_arg(a.end))
+        if a.period == "day" and a.last:
+            items = items[-a.last:]
+        warns = []
+        if snaps and snaps[-1]["warnings"]:
+            warns = [f"{snaps[-1]['day']} 기록 경고: {x}" for x in snaps[-1]["warnings"].splitlines()]
+        texts.append(build_text(acct, items, a.period, warns))
+        dump.append((acct, items))
+    print("\n\n".join(texts) if texts else "기록이 없습니다. 먼저 python -m qt.perf record")
+    if a.csv:
+        print(f"\nCSV 저장: {write_csv(a.csv, dump)}")
+    return 0
+
+
+def cmd_show(a):
+    con = connect(a.db)
+    accts = accounts_in(con) if a.account == "all" and not a.config else [t[0] for t in targets(a)]
+    for acct in accts:
+        print(f"=== [{acct}] 저장된 기록 ===")
+        print("  날짜      평가금액       매입금액       평가이익       그날 실현손익  주문가능USD   보유")
+        for s in load(con, acct)[0][-(a.last or 10 ** 9):]:
+            print(f"  {s['day']}  {money(_d(s['eval_usd'])):>13}  {money(_d(s['book_usd'])):>13}  "
+                  f"{sgn(_d(s['unrealized_usd'])):>13}  {sgn(_d(s['realized_usd'])):>13}  {money(_d(s['cash_usd'])):>11}  "
+                  f"{s['n_holdings']}")
+    return 0
+
+
+def main(argv=None):
+    ap = argparse.ArgumentParser(prog="python -m qt.perf", description="계좌별 성과 기록/리포트 (읽기 전용, 주문 없음)")
+    sub = ap.add_subparsers(dest="cmd", required=True)
+    for name in ("record", "report", "show"):
+        p = sub.add_parser(name)
+        p.add_argument("--account", default="all", choices=["all", *ACCOUNTS])
+        p.add_argument("--config", help="설정 파일 직접 지정 (계좌 이름은 --account, 없으면 파일 이름)")
+        p.add_argument("--db", default=DB)
+        if name == "record":
+            p.add_argument("--day", help="기록 날짜 강제 지정 YYYYMMDD (기본: 장 마감한 최근 뉴욕 거래일)")
+            p.add_argument("--overwrite", action="store_true", help="같은 날 기록이 있으면 덮어쓰기")
+        if name == "report":
+            p.add_argument("--period", default="day", choices=list(PERIOD_NAME))
+            p.add_argument("--from", dest="start")
+            p.add_argument("--to", dest="end")
+            p.add_argument("--last", type=int, help="일별에서 최근 N일만")
+            p.add_argument("--csv", help="CSV 로도 저장")
+        if name == "show":
+            p.add_argument("--last", type=int)
+    a = ap.parse_args(argv)
+    return {"record": cmd_record, "report": cmd_report, "show": cmd_show}[a.cmd](a)
+
+
+if __name__ == "__main__":
+    sys.exit(main())

@@ -271,3 +271,20 @@ $PY -m qt.run --strategy all --live         # 실주문 (허용 토큰 필요)
 - SCHD 멈춤 방지(2026-11-24): `allow_manual_open_orders: true` = 앱에서 낸 미체결 주문(매수·매도)이 있어도 계속 진행,
   `auto_rebase_allow_open_orders: true` = 프로그램 주문이 열려 있어도 앱 매매 반영, 같은 수량 매수+매도로 평단만 바뀐 경우
   주문내역 확인 후 평단 자동 맞춤(avg_rebase). 주문내역에 근거 없는 변화만 BLOCKED.
+
+## 계좌별 성과 기록 / 리포트 (`qt/perf.py`, 읽기 전용 · 주문 없음)
+- 매일 장 마감 후 두 계좌(bin = `qt_config.json`, k2 = `qt_config_k2.json`)의 **평가금액, 매입금액, 평가이익, 그날 실현손익, 주문가능 USD**를 `~/stock_quant/qt_state/perf.sqlite3` 에 저장합니다(주문 저널과 별도 파일, 원본 잔고 JSON 도 함께 보관).
+- 키움 조회는 잔고(`accounts balance`), 현금(`accounts cash`), 주문내역(읽기)만 씁니다. 주문 전송·취소 코드와 주문 저널은 건드리지 않습니다(저널은 자동/수동 구분용으로 읽기 전용 연결로만 엽니다).
+- 기록: `$PY -m qt.perf record` (두 계좌) / `--account k2` (한 계좌) / `--day 20261210 --overwrite` (날짜 지정·덮어쓰기). 뉴욕 장 마감(16:00, 조기폐장 반영) 전에는 기록하지 않습니다(장중 값 방지). 주말에는 직전 거래일로 기록.
+- 자동 기록: `bash ~/stock_quant/qt/setup_perf.sh` (한국시간 화~토 06:20, 08:20 재시도, 이미 기록된 날은 건너뜀) / 해제: `bash ~/stock_quant/qt/stop_perf.sh` / 로그 `~/stock_quant/qt_perf.log`
+- 리포트: `$PY -m qt.perf report --period day|week|month|year [--account bin|k2] [--from 2026-01-01 --to 2026-12-31] [--last 20] [--csv ~/perf.csv]`
+  - 열: 손익, 수익률, 실현손익, 평가이익(기간 말), 평가이익증감, 평가이익률, 평가금액(USD/원)
+  - 저장된 원자료 보기: `$PY -m qt.perf show --last 10`
+- 계산 기준 (USD):
+  - 평가금액/매입금액/평가이익 = 키움 잔고 행 `evlt_amt` / `frgn_stk_book_amt` / `pl_amt` 합 (USD 종목만)
+  - 실현손익 = (매도 체결단가 − 그 시점 이동평균 단가) × 매도수량 (주간 리포트와 같은 방식, 수수료/세금 미반영). 기준일은 설정 `weekly.base_date`(없으면 전략 history_start 중 가장 이른 날), 그 이전 보유분은 `weekly.base_positions` 에 넣어야 정확합니다(다르면 기록 경고).
+  - 기간 손익 = 기간 실현손익 + (기간 말 평가이익 − 직전 기록일 평가이익). 입금·신규 매수 원금은 손익이 아닙니다.
+  - 일 수익률 = 그날 손익 ÷ (직전 기록일 평가금액 + 그날까지의 매수금액), 주/월/년 수익률 = 일 수익률을 이어 곱한 시간가중수익률
+  - 평가이익률 = 기간 말 평가이익 ÷ 기간 말 매입금액
+  - 첫 기록일은 비교 대상이 없어 손익을 계산하지 않습니다(기준일). 기록이 빠진 날의 실현손익·평가 변화는 다음 기록일에 합쳐집니다.
+- 테스트: `$PY -m unittest qt.tests.test_perf`
