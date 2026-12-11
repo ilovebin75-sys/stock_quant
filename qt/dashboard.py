@@ -23,6 +23,7 @@
 """
 import argparse
 import json
+import os
 import sqlite3
 import threading
 import time
@@ -889,12 +890,47 @@ def nq30_rules():
     return {k: (list(vals[k]) if isinstance(vals[k], tuple) else vals[k]) for k in keys if k in vals}
 
 
+def kr_inverse_paper(cfg):
+    """모의 테스트 저널(qt/krinv/paper.py 가 장 마감 뒤 하루 한 줄 씀)을 읽어 요약. 읽기만 한다."""
+    info = cfg.get("paper") or {}
+    path = Path(os.path.expanduser(info.get("journal") or "~/stock_quant/kr_inverse_paper/paper.jsonl"))
+    out = {"start": info.get("start"), "runner": info.get("runner"), "file": str(path), "rows": []}
+    if not path.exists():
+        out["note"] = "아직 기록 없음 (첫 계산은 모의 시작일 장 마감 뒤)"
+        return out
+    rows = []
+    for line in path.read_text(encoding="utf-8").splitlines():
+        try:
+            rows.append(json.loads(line))
+        except Exception:
+            continue
+    rows.sort(key=lambda r: r.get("date", ""))
+    rets = [r["ret_pct"] for r in rows if r.get("signal") and isinstance(r.get("ret_pct"), (int, float))]
+    comp = 1.0
+    for x in rets:
+        comp *= 1 + x / 100
+    out.update(days=len(rows), signals=sum(1 for r in rows if r.get("signal")), trades=len(rets),
+               wins=sum(1 for x in rets if x > 0),
+               win_pct=round(100 * sum(1 for x in rets if x > 0) / len(rets)) if rets else None,
+               avg_pct=round(sum(rets) / len(rets), 2) if rets else None,
+               compound_pct=round((comp - 1) * 100, 2) if rets else None,
+               worst_pct=min(rets) if rets else None, best_pct=max(rets) if rets else None,
+               first=rows[0].get("date") if rows else None, last=rows[-1].get("date") if rows else None,
+               rows=list(reversed(rows))[:60])
+    return out
+
+
 def kr_inverse():
-    """KR 인버스(QQQ 15분 급락) 전략: 저장된 백테스트 결과 파일을 읽기만 한다."""
+    """KR 인버스(QQQ 15분 급락) 전략: 규칙·백테스트 파일과 모의 테스트 저널을 읽기만 한다."""
     try:
-        return json.loads(KRINV_FILE.read_text(encoding="utf-8"))
+        cfg = json.loads(KRINV_FILE.read_text(encoding="utf-8"))
     except Exception as exc:
         return {"error": f"{type(exc).__name__}: {exc}", "file": str(KRINV_FILE)}
+    try:
+        cfg["paper_result"] = kr_inverse_paper(cfg)
+    except Exception as exc:
+        cfg["paper_result"] = {"error": f"{type(exc).__name__}: {exc}"}
+    return cfg
 
 
 class Collector:
