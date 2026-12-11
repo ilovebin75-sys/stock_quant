@@ -34,6 +34,14 @@ def main():
                 r = run(bars, s, e, a.budget, tp=(None if tp >= 9 else tp), **kw)
                 cells.append(f"{r['pnl']:>8.0f}/{r['ret']*100:>6.1f}/{r['mdd']:>8.0f}")
             print(f"{tp:>6}" + "".join(f"{c:>26}" for c in cells))
+        print(f"\n----- {label} — 발동 횟수: 익절(S) / 청산(X)" + (" / 매도1·2·3(P1+P2+P3)" if kw["p_rules"] else "") + " -----")
+        print(f"{'익절':>6}" + "".join(f"{lab:>26}" for lab, _, _ in periods))
+        for tp in [float(x) for x in a.tps.split(",")]:
+            cells = []
+            for lab, s, e in periods:
+                c = run(bars, s, e, a.budget, tp=(None if tp >= 9 else tp), **kw)["cnt"]
+                cells.append(f"S{c['S']} X{c['X']}" + (f" P{c['P1']+c['P2']+c['P3']}({c['P1']}/{c['P2']}/{c['P3']})" if kw["p_rules"] else ""))
+            print(f"{tp:>6}" + "".join(f"{c:>26}" for c in cells))
 
 
 if __name__ == "__main__":
